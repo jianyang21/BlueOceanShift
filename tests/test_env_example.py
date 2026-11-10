@@ -8,7 +8,7 @@ SKIP_DIRS = {"venv", "env", "__pycache__"}
 # Matches os.getenv, os.environ[...] and os.environ.get called with a quoted name.
 CODE_VAR = re.compile(r"""os\.(?:getenv\(|environ\[|environ\.get\()\s*["'](\w+)["']""")
 COMPOSE_VAR = re.compile(r"\$\{(\w+)")
-README_ROW = re.compile(r"^\| `(\w+)` \|", re.MULTILINE)
+README_ROW = re.compile(r"^\| `([A-Z][A-Z0-9_]*)` \|", re.MULTILINE)  # env var rows, not other tables
 
 
 def _example_keys() -> set[str]:
