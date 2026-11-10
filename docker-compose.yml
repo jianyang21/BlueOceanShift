@@ -1,0 +1,36 @@
+# Local Postgres + Redis for development.
+#   docker compose up -d      -> start (db/schema.sql runs automatically on first start)
+#   docker compose down -v    -> stop and wipe data (re-runs db/schema.sql next start)
+#   python -m db.seed         -> load dev RBAC users after a fresh start
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: blue_ocean_db
+    environment:
+      POSTGRES_USER: blue_ocean
+      POSTGRES_PASSWORD: blue_ocean
+      POSTGRES_DB: blue_ocean
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U blue_ocean -d blue_ocean"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    container_name: blue_ocean_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:

@@ -1,0 +1,133 @@
+-- PostgreSQL 16
+-- Runs automatically on first `docker compose up` (fresh volume).
+-- After changing this file: `docker compose down -v && docker compose up -d --wait && python -m db.seed`
+
+-- =========================================================================
+-- RBAC  (database is the source of truth; Redis caches it - see rbac/store.py)
+-- =========================================================================
+
+-- A merchant: anything from a single kirana to a large-format store.
+CREATE TABLE IF NOT EXISTS businesses (
+    business_id    VARCHAR(64)  PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    name           TEXT         NOT NULL,
+    business_type  VARCHAR(32)  NOT NULL DEFAULT 'kirana',   -- kirana / supermarket / chain / wholesale ...
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+-- A department belongs to one business and covers exactly one domain.
+CREATE TABLE IF NOT EXISTS departments (
+    department_id  VARCHAR(64)  PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    business_id    VARCHAR(64)  NOT NULL REFERENCES businesses(business_id) ON DELETE CASCADE,
+    name           TEXT         NOT NULL,
+    domain         VARCHAR(32)  NOT NULL CHECK (domain IN ('finance', 'inventory')),
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    UNIQUE (business_id, department_id)          -- target for the composite FKs below
+);
+
+-- A person, identified by their WhatsApp number (digits only, with country code: 919876543210).
+CREATE TABLE IF NOT EXISTS users (
+    user_id        VARCHAR(64)  PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    phone          VARCHAR(20)  NOT NULL UNIQUE CHECK (phone ~ '^[0-9]{8,15}$'),
+    name           TEXT         NOT NULL,
+    is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+-- The RBAC record: who works where, in what role.
+--   owner        -> whole business, every domain (department_id must be NULL)
+--   dept_manager -> one department (department_id required)
+--   staff        -> one department (department_id required)
+-- Someone in two departments gets two rows.
+CREATE TABLE IF NOT EXISTS memberships (
+    membership_id  BIGSERIAL    PRIMARY KEY,
+    user_id        VARCHAR(64)  NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    business_id    VARCHAR(64)  NOT NULL REFERENCES businesses(business_id) ON DELETE CASCADE,
+    role           VARCHAR(32)  NOT NULL CHECK (role IN ('owner', 'dept_manager', 'staff')),
+    department_id  VARCHAR(64),
+    valid_until    TIMESTAMPTZ,                  -- NULL = permanent; set for seasonal/temporary staff
+    is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    FOREIGN KEY (business_id, department_id)
+        REFERENCES departments(business_id, department_id) ON DELETE CASCADE,
+    CONSTRAINT owner_has_no_department
+        CHECK ((role = 'owner') = (department_id IS NULL))
+);
+
+-- One role per person per department (or per business for owners).
+CREATE UNIQUE INDEX IF NOT EXISTS uq_memberships_user_scope
+    ON memberships (user_id, business_id, COALESCE(department_id, ''));
+
+-- Loader query: all memberships of a user.
+CREATE INDEX IF NOT EXISTS idx_memberships_user
+    ON memberships (user_id) WHERE is_active;
+
+-- Audience lookup: everyone in a department / business.
+CREATE INDEX IF NOT EXISTS idx_memberships_department
+    ON memberships (department_id) WHERE is_active;
+CREATE INDEX IF NOT EXISTS idx_memberships_business
+    ON memberships (business_id) WHERE is_active;
+
+-- Every gate decision, allowed or denied.
+CREATE TABLE IF NOT EXISTS audit_log (
+    audit_id         BIGSERIAL    PRIMARY KEY,
+    ts               TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    phone            VARCHAR(20)  NOT NULL,
+    user_id          VARCHAR(64),
+    business_id      VARCHAR(64),
+    permission       VARCHAR(64)  NOT NULL,
+    domain           VARCHAR(32),
+    requested_scope  VARCHAR(32),
+    granted_scope    VARCHAR(32),
+    allowed          BOOLEAN      NOT NULL,
+    reason           TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_user_ts     ON audit_log (user_id, ts DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_business_ts ON audit_log (business_id, ts DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_denied_ts   ON audit_log (ts DESC) WHERE NOT allowed;
+
+-- =========================================================================
+-- Alerts
+-- =========================================================================
+CREATE TABLE IF NOT EXISTS alerts (
+    alert_id       VARCHAR(255) PRIMARY KEY,
+    business_id    VARCHAR(64)  NOT NULL REFERENCES businesses(business_id) ON DELETE CASCADE,
+    created_by     VARCHAR(64)  NOT NULL REFERENCES users(user_id),
+    alert_type     VARCHAR(32)  NOT NULL
+                   CHECK (alert_type IN ('threshold', 'scheduled', 'advisory')),
+    domain         VARCHAR(32)  NOT NULL CHECK (domain IN ('finance', 'inventory', 'general')),
+    -- Who receives it. Resolved to people at fire time from memberships, so joiners/leavers are handled.
+    scope          VARCHAR(32)  NOT NULL CHECK (scope IN ('personal', 'department', 'business')),
+    department_id  VARCHAR(64),
+    rule           JSONB        NOT NULL,        -- validated by workflows/alerts/models.py
+    source_text    TEXT,                         -- original user message, for audit/debug
+    visible_ppl    JSONB        NOT NULL DEFAULT '[]'::jsonb,   -- extra people named in the message (non-personal scope only)
+    is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    FOREIGN KEY (business_id, department_id)
+        REFERENCES departments(business_id, department_id) ON DELETE CASCADE,
+    CONSTRAINT rule_type_matches  CHECK (rule->>'alert_type' = alert_type),
+    CONSTRAINT department_scope   CHECK ((scope = 'department') = (department_id IS NOT NULL))
+);
+
+-- Scheduler / nightly advisory job: "load all active alerts of type X".
+CREATE INDEX IF NOT EXISTS idx_alerts_active_type
+    ON alerts (alert_type) WHERE is_active;
+
+-- "Show me my alerts", newest first.
+CREATE INDEX IF NOT EXISTS idx_alerts_creator_created
+    ON alerts (created_by, created_at DESC);
+
+-- "Alerts in this business / department".
+CREATE INDEX IF NOT EXISTS idx_alerts_business_scope
+    ON alerts (business_id, scope, department_id) WHERE is_active;
+
+-- Kafka stream evaluator: an event for (business, entity, metric) arrives ->
+-- find matching active threshold rules without scanning the table.
+CREATE INDEX IF NOT EXISTS idx_alerts_threshold_lookup
+    ON alerts (business_id, (rule->>'entity'), (rule->>'metric'))
+    WHERE alert_type = 'threshold' AND is_active;
+
+-- "Which alerts name person X?"  (visible_ppl @> '["Ravi"]')
+CREATE INDEX IF NOT EXISTS idx_alerts_visible_ppl
+    ON alerts USING GIN (visible_ppl jsonb_path_ops);

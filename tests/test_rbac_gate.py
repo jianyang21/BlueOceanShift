@@ -1,0 +1,144 @@
+"""Offline: gate decision logic, using in-memory principals (no DB / Redis)."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from rbac import Audience as A
+from rbac import Domain as D
+from rbac import Membership, Principal, Role, Scope, normalize_phone
+from rbac import Permission as P
+from rbac.gate import _decide
+
+PAST = datetime.now(timezone.utc) - timedelta(days=1)
+FUTURE = datetime.now(timezone.utc) + timedelta(days=30)
+
+
+def m(role, domain=None, dept=None, biz="b1", valid_until=None):
+    return Membership(business_id=biz, business_name=biz.upper(), role=role, department_id=dept,
+                      department_name=dept, domain=domain, valid_until=valid_until)
+
+
+def person(*memberships, active=True):
+    return Principal(user_id="u1", phone="919800000000", name="Test", is_active=active,
+                     memberships=list(memberships))
+
+
+OWNER = person(m(Role.OWNER))
+INV_MANAGER = person(m(Role.DEPT_MANAGER, D.INVENTORY, "inv"))
+INV_STAFF = person(m(Role.STAFF, D.INVENTORY, "inv"))
+FIN_STAFF = person(m(Role.STAFF, D.FINANCE, "fin"))
+
+
+def decide(principal, perm, domain=None, audience=A.ME, business_id=None):
+    dom = P(perm).domain or domain
+    return _decide(principal, P(perm), dom, audience, business_id)
+
+
+# ---- alert audience by role ------------------------------------------------ #
+@pytest.mark.parametrize(
+    "who, domain, audience, scope, has_note",
+    [
+        (OWNER, D.INVENTORY, A.EVERYONE, Scope.BUSINESS, False),
+        (OWNER, D.FINANCE, A.ME, Scope.PERSONAL, False),
+        (OWNER, D.GENERAL, A.EVERYONE, Scope.BUSINESS, False),
+        (INV_MANAGER, D.INVENTORY, A.EVERYONE, Scope.DEPARTMENT, False),
+        (INV_MANAGER, D.INVENTORY, A.ME, Scope.PERSONAL, False),
+        (INV_MANAGER, D.GENERAL, A.EVERYONE, Scope.PERSONAL, True),
+        (INV_STAFF, D.INVENTORY, A.EVERYONE, Scope.PERSONAL, True),
+        (INV_STAFF, D.INVENTORY, A.ME, Scope.PERSONAL, False),
+        (INV_STAFF, D.GENERAL, A.ME, Scope.PERSONAL, False),
+    ],
+)
+def test_alert_scope(who, domain, audience, scope, has_note):
+    d = decide(who, P.ALERTS_CREATE, domain, audience)
+    assert d.allowed
+    assert d.scope is scope
+    assert bool(d.note) is has_note
+
+
+def test_manager_department_scope_carries_department_id():
+    d = decide(INV_MANAGER, P.ALERTS_CREATE, D.INVENTORY, A.EVERYONE)
+    assert d.department_id == "inv"
+
+
+def test_manager_of_two_departments_gets_note():
+    who = person(m(Role.DEPT_MANAGER, D.INVENTORY, "inv1"), m(Role.DEPT_MANAGER, D.INVENTORY, "inv2"))
+    d = decide(who, P.ALERTS_CREATE, D.INVENTORY, A.EVERYONE)
+    assert d.department_id == "inv1" and d.note
+
+
+# ---- domain check ------------------------------------------------------------ #
+@pytest.mark.parametrize(
+    "who, perm, domain",
+    [
+        (INV_STAFF, P.ALERTS_CREATE, D.FINANCE),
+        (INV_MANAGER, P.ALERTS_CREATE, D.FINANCE),
+        (FIN_STAFF, P.INVENTORY_VIEW, None),
+        (FIN_STAFF, P.INVENTORY_WRITE, None),
+        (INV_STAFF, P.FINANCE_VIEW, None),
+    ],
+)
+def test_other_domain_denied(who, perm, domain):
+    d = decide(who, perm, domain)
+    assert not d.allowed
+    assert "don't work in" in d.reason
+
+
+@pytest.mark.parametrize("perm", [P.FINANCE_VIEW, P.FINANCE_WRITE, P.INVENTORY_VIEW, P.INVENTORY_WRITE])
+def test_owner_has_every_domain(perm):
+    assert decide(OWNER, perm).allowed
+
+
+def test_staff_in_two_departments_gets_both_domains():
+    who = person(m(Role.STAFF, D.INVENTORY, "inv"), m(Role.STAFF, D.FINANCE, "fin"))
+    assert decide(who, P.INVENTORY_WRITE).allowed
+    assert decide(who, P.FINANCE_WRITE).allowed
+
+
+# ---- identity / validity ---------------------------------------------------- #
+def test_unknown_number_denied():
+    d = decide(None, P.FINANCE_VIEW)
+    assert not d.allowed and "isn't registered" in d.reason
+
+
+def test_inactive_user_denied():
+    assert not decide(person(m(Role.OWNER), active=False), P.FINANCE_VIEW).allowed
+
+
+def test_expired_membership_denied():
+    who = person(m(Role.STAFF, D.INVENTORY, "inv", valid_until=PAST))
+    assert not decide(who, P.INVENTORY_VIEW).allowed
+
+
+def test_future_expiry_still_allowed():
+    who = person(m(Role.STAFF, D.INVENTORY, "inv", valid_until=FUTURE))
+    assert decide(who, P.INVENTORY_VIEW).allowed
+
+
+def test_two_businesses_needs_business_id():
+    who = person(m(Role.STAFF, D.FINANCE, "f1", biz="b1"), m(Role.STAFF, D.FINANCE, "f2", biz="b2"))
+    d = decide(who, P.FINANCE_VIEW)
+    assert not d.allowed and "more than one business" in d.reason
+    d = decide(who, P.FINANCE_VIEW, business_id="b2")
+    assert d.allowed and d.business_id == "b2"
+
+
+def test_alerts_permission_requires_domain():
+    from rbac import authorize
+
+    with pytest.raises(ValueError):
+        authorize("919800000000", P.ALERTS_CREATE)
+
+
+# ---- phone normalisation ------------------------------------------------------ #
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("+91 98765-43210", "919876543210"),
+        ("9876543210", "919876543210"),
+        ("919876543210", "919876543210"),
+        ("", ""),
+    ],
+)
+def test_normalize_phone(raw, expected):
+    assert normalize_phone(raw) == expected

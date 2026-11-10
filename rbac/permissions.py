@@ -1,0 +1,48 @@
+"""
+Permission catalog and role -> permission mapping.
+
+This file is the single place where "who can do what" is defined.
+Add a permission here first, then check it with rbac.authorize(...).
+Changes to this file should go through code review.
+"""
+from __future__ import annotations
+
+from enum import Enum
+
+from rbac.models import Domain, Role, Scope
+
+
+class Permission(str, Enum):
+    # Financial workflow
+    FINANCE_VIEW = "finance.view"
+    FINANCE_WRITE = "finance.write"
+    # Inventory workflow
+    INVENTORY_VIEW = "inventory.view"
+    INVENTORY_WRITE = "inventory.write"
+    # Alerts workflow (domain is passed separately, since an alert can be about any domain)
+    ALERTS_CREATE = "alerts.create"
+
+    @property
+    def domain(self) -> Domain | None:
+        """Domain implied by the permission name, or None if the caller must pass one."""
+        prefix = self.value.split(".", 1)[0]
+        return Domain(prefix) if prefix in (Domain.FINANCE.value, Domain.INVENTORY.value) else None
+
+
+_ALL = frozenset(Permission)
+
+# Deny by default: anything not listed here is refused.
+# Owners get everything in every domain. Managers and staff get these
+# only inside the domain of a department they belong to.
+ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
+    Role.OWNER: _ALL,
+    Role.DEPT_MANAGER: _ALL,
+    Role.STAFF: _ALL,
+}
+
+# Widest audience each role may target when they ask for "everyone".
+BROADCAST_SCOPE: dict[Role, Scope] = {
+    Role.OWNER: Scope.BUSINESS,
+    Role.DEPT_MANAGER: Scope.DEPARTMENT,
+    Role.STAFF: Scope.PERSONAL,
+}

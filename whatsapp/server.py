@@ -4,27 +4,42 @@ WhatsApp (Vonage Messages API sandbox) -> orchestrator bridge.
 Vonage POSTs every inbound WhatsApp message to /webhooks/inbound.
 We reply 200 immediately (otherwise Vonage retries), then classify
 the text in a background thread and print the result to this terminal.
+
+Run from the repo root:  python -m whatsapp.server
 """
 import threading
 from datetime import datetime
 
 from flask import Flask, request
 
+from workflows.alerts import process_alert
 from orchestrator import classify
+from rbac import get_principal
 
 app = Flask(__name__)
 
 
 def handle_message(sender: str, name: str, text: str) -> None:
+    detail = ""
     try:
-        category = classify(text)
-    except Exception as e:  # keep the server alive on SDK/API errors
+        # Identify first: unregistered numbers never reach the LLMs.
+        principal = get_principal(sender)
+        if principal is None or not principal.is_active:
+            category = "DENIED: number not registered / inactive"
+        else:
+            category = classify(text)
+            if category == "Alerts-workflow":
+                result = process_alert(text, phone=sender)
+                detail = f"\n  alert    : [{result.status}] {result.message}"
+                if result.extraction and result.extraction.rule:
+                    detail += f"\n  rule     : {result.extraction.rule.model_dump_json()}"
+    except Exception as e:  # keep the server alive on SDK/API/DB errors
         category = f"ERROR: {e!r}"
     ts = datetime.now().strftime("%H:%M:%S")
     print(
         f"\n[{ts}] WhatsApp from {name} (+{sender})\n"
         f"  text     : {text}\n"
-        f"  category : {category}",
+        f"  category : {category}{detail}",
         flush=True,
     )
 
