@@ -1,0 +1,41 @@
+"""Offline: .env.example, the README table and the code agree on which env vars exist."""
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SKIP_DIRS = {"venv", "env", "__pycache__"}
+
+# Matches os.getenv, os.environ[...] and os.environ.get called with a quoted name.
+CODE_VAR = re.compile(r"""os\.(?:getenv\(|environ\[|environ\.get\()\s*["'](\w+)["']""")
+COMPOSE_VAR = re.compile(r"\$\{(\w+)")
+README_ROW = re.compile(r"^\| `(\w+)` \|", re.MULTILINE)
+
+
+def _example_keys() -> set[str]:
+    lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    return {line.split("=", 1)[0].strip() for line in lines if "=" in line and not line.lstrip().startswith("#")}
+
+
+def _code_vars() -> set[str]:
+    found = set()
+    for path in ROOT.rglob("*.py"):
+        rel = path.relative_to(ROOT).parts
+        if any(p in SKIP_DIRS or p.startswith(".") for p in rel):
+            continue
+        found |= set(CODE_VAR.findall(path.read_text(encoding="utf-8")))
+    return found
+
+
+def test_every_var_the_code_reads_is_in_env_example():
+    missing = _code_vars() - _example_keys()
+    assert not missing, f"add these to .env.example and the README table: {sorted(missing)}"
+
+
+def test_every_compose_var_is_in_env_example():
+    compose = (ROOT / "docker-compose.example.yml").read_text(encoding="utf-8")
+    assert set(COMPOSE_VAR.findall(compose)) <= _example_keys()
+
+
+def test_readme_table_matches_env_example():
+    readme = set(README_ROW.findall((ROOT / "README.md").read_text(encoding="utf-8")))
+    assert readme == _example_keys()
