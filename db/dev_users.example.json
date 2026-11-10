@@ -1,0 +1,16 @@
+[
+  {
+    "phone": "919800000090",
+    "name": "Your Name (kirana owner)",
+    "business_id": "biz_sharma",
+    "role": "owner",
+    "department_id": null
+  },
+  {
+    "phone": "919800000091",
+    "name": "Teammate (Megamart warehouse staff)",
+    "business_id": "biz_megamart",
+    "role": "staff",
+    "department_id": "dep_mega_inv"
+  }
+]
