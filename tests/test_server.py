@@ -1,12 +1,16 @@
-"""Offline: the webhook routes (auth, dedupe, rate limit) with the worker pool and Redis faked out."""
+"""Offline: the webhook routes (auth, dedupe, rate limit) and handle_message, with Redis, the LLMs,
+the worker pool and WhatsApp sending faked out."""
 import hashlib
 import json
 import time
+from types import SimpleNamespace
 
 import jwt
 import pytest
 
 import whatsapp.server as srv
+from rbac import Principal
+from workflows.alerts import AlertResult
 
 SECRET = "test-signature-secret-0123456789abcdef"
 API_KEY = "abcd1234"
@@ -111,3 +115,114 @@ def test_non_text_is_ignored(web, env):
     env(APP_ENV="dev")
     assert post(web, payload={**MESSAGE, "message_type": "audio", "text": None}).status_code == 200
     assert web.pool.jobs == []
+
+
+# --------------------------------------------------------------------------- #
+# handle_message: every category gets a reply; errors never leak
+# --------------------------------------------------------------------------- #
+class FakeSender:
+    def __init__(self):
+        self.sent = []
+
+    def __call__(self, to, text):
+        self.sent.append((to, text))
+        return True
+
+
+@pytest.fixture
+def bot(monkeypatch):
+    """handle_message with a registered sender, a fixed category and a fake WhatsApp sender."""
+    sender = FakeSender()
+    monkeypatch.setattr(srv, "send_text", sender)
+    monkeypatch.setattr(srv, "get_principal", lambda phone: Principal(
+        user_id="u1", phone=phone, name="Dev", is_active=True))
+    monkeypatch.setattr(srv, "process_alert", lambda text, phone: AlertResult(
+        "created", "Threshold alert created just for you."))
+    monkeypatch.delattr(srv.inventory, "handle", raising=False)
+
+    def set_category(category):
+        monkeypatch.setattr(srv, "classify", lambda text: category)
+
+    return SimpleNamespace(sender=sender, category=set_category)
+
+
+@pytest.mark.parametrize(
+    "category, expected",
+    [
+        ("Alerts-workflow", "Threshold alert created just for you."),
+        ("Financial-workflow", srv.FINANCE_SOON_REPLY),
+        ("Inventory-workflow", srv.INVENTORY_SOON_REPLY),
+        ("Fallback", srv.HELP_REPLY),
+        ("Something-new", srv.HELP_REPLY),  # unknown category from the classifier
+    ],
+)
+def test_every_category_gets_a_reply(bot, category, expected):
+    bot.category(category)
+    out = srv.handle_message(PHONE, "Dev", "hello")
+    assert (out.category, out.reply, out.sent) == (category, expected, True)
+    assert bot.sender.sent == [(PHONE, expected)]
+
+
+def test_timing_per_step(bot):
+    bot.category("Fallback")
+    assert set(srv.handle_message(PHONE, "Dev", "hello").ms) == {"identify", "classify", "workflow", "send"}
+
+
+def test_not_an_alert_gets_help(bot, monkeypatch):
+    bot.category("Alerts-workflow")
+    monkeypatch.setattr(srv, "process_alert", lambda text, phone: AlertResult(
+        "not_alert", "That doesn't look like an alert request."))
+    assert srv.handle_message(PHONE, "Dev", "hello").reply == srv.HELP_REPLY
+
+
+def test_empty_workflow_reply_gets_help(bot, monkeypatch):
+    bot.category("Alerts-workflow")
+    monkeypatch.setattr(srv, "process_alert", lambda text, phone: AlertResult("needs_clarification", ""))
+    assert srv.handle_message(PHONE, "Dev", "hello").reply == srv.HELP_REPLY
+
+
+def test_inventory_uses_the_teammates_handle_when_it_exists(bot, monkeypatch):
+    bot.category("Inventory-workflow")
+    monkeypatch.setattr(srv.inventory, "handle", lambda text, phone: "Sugar: 8 kg left.", raising=False)
+    assert srv.handle_message(PHONE, "Dev", "sugar stock?").reply == "Sugar: 8 kg left."
+
+
+def boom(*args, **kwargs):
+    raise RuntimeError("connection to db-host:5432 refused")
+
+
+@pytest.mark.parametrize("broken", ["classify", "process_alert"])
+def test_errors_get_a_generic_reply_without_details(bot, monkeypatch, broken):
+    bot.category("Alerts-workflow")
+    monkeypatch.setattr(srv, broken, boom)
+    out = srv.handle_message(PHONE, "Dev", "alert me when rice is below 10 kg")
+    assert out.reply == srv.ERROR_REPLY and "db-host" in out.error
+    assert bot.sender.sent == [(PHONE, srv.ERROR_REPLY)]
+
+
+def test_stop_skips_the_classifier(bot, monkeypatch):
+    monkeypatch.setattr(srv, "classify", boom)
+    monkeypatch.setattr(srv, "stop_latest", lambda phone: "Done - the alert has been removed.")
+    out = srv.handle_message(PHONE, "Dev", "STOP")
+    assert (out.category, out.reply) == ("STOP", "Done - the alert has been removed.")
+
+
+@pytest.mark.parametrize("principal", [None, Principal(user_id="u1", phone=PHONE, name="Old", is_active=False)])
+def test_unregistered_or_inactive_numbers_get_no_reply(bot, monkeypatch, principal):
+    monkeypatch.setattr(srv, "get_principal", lambda phone: principal)
+    bot.category("Fallback")
+    assert srv.handle_message(PHONE, "Dev", "hello").reply is None
+    assert bot.sender.sent == []
+
+
+def test_lookup_failure_gets_no_reply(bot, monkeypatch):
+    monkeypatch.setattr(srv, "get_principal", boom)  # can't tell if the sender is registered
+    assert srv.handle_message(PHONE, "Dev", "hello").reply is None
+    assert bot.sender.sent == []
+
+
+def test_rate_limit_notice_only_for_registered_users(bot, monkeypatch):
+    srv.send_rate_limit_notice(PHONE)
+    monkeypatch.setattr(srv, "get_principal", lambda phone: None)
+    srv.send_rate_limit_notice("919999999999")
+    assert bot.sender.sent == [(PHONE, srv.TOO_MANY_REPLY)]
