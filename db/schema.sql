@@ -131,3 +131,24 @@ CREATE INDEX IF NOT EXISTS idx_alerts_threshold_lookup
 -- "Which alerts name person X?"  (visible_ppl @> '["Ravi"]')
 CREATE INDEX IF NOT EXISTS idx_alerts_visible_ppl
     ON alerts USING GIN (visible_ppl jsonb_path_ops);
+
+-- One row per alert notification sent on WhatsApp. Lets a "STOP" reply find
+-- the alert the user was most recently notified about.
+CREATE TABLE IF NOT EXISTS alert_deliveries (
+    delivery_id    BIGSERIAL    PRIMARY KEY,
+    alert_id       VARCHAR(255) NOT NULL REFERENCES alerts(alert_id) ON DELETE CASCADE,
+    user_id        VARCHAR(64)  NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    sent_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_alert_deliveries_user_sent
+    ON alert_deliveries (user_id, sent_at DESC);
+
+-- People who replied STOP to a shared (department/business) alert they didn't create.
+-- The alert stays active for everyone else. (Creators and personal alerts are deactivated instead.)
+CREATE TABLE IF NOT EXISTS alert_unsubscribes (
+    alert_id       VARCHAR(255) NOT NULL REFERENCES alerts(alert_id) ON DELETE CASCADE,
+    user_id        VARCHAR(64)  NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (alert_id, user_id)
+);

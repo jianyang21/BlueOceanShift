@@ -13,8 +13,10 @@ from datetime import datetime
 from flask import Flask, request
 
 from workflows.alerts import process_alert
+from workflows.alerts.notify import is_stop, stop_latest
 from orchestrator import classify
 from rbac import get_principal
+from whatsapp.sender import send_text
 
 app = Flask(__name__)
 
@@ -26,6 +28,12 @@ def handle_message(sender: str, name: str, text: str) -> None:
         principal = get_principal(sender)
         if principal is None or not principal.is_active:
             category = "DENIED: number not registered / inactive"
+        elif is_stop(text):
+            # Reply to an alert notification - no LLM needed.
+            category = "STOP"
+            reply = stop_latest(sender)
+            sent = send_text(sender, reply)
+            detail = f"\n  reply    : {reply}" + ("" if sent else "  (NOT SENT)")
         else:
             category = classify(text)
             if category == "Alerts-workflow":
@@ -33,6 +41,8 @@ def handle_message(sender: str, name: str, text: str) -> None:
                 detail = f"\n  alert    : [{result.status}] {result.message}"
                 if result.extraction and result.extraction.rule:
                     detail += f"\n  rule     : {result.extraction.rule.model_dump_json()}"
+                if result.message and not send_text(sender, result.message):
+                    detail += "\n  reply    : (NOT SENT)"
     except Exception as e:  # keep the server alive on SDK/API/DB errors
         category = f"ERROR: {e!r}"
     ts = datetime.now().strftime("%H:%M:%S")
