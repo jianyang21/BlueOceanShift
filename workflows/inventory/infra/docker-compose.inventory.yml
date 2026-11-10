@@ -1,0 +1,50 @@
+# Local stack for the inventory workflow (optional - the bot also works with your own Postgres + Redis).
+#   Postgres with wal_level=logical (Debezium needs it)  -> localhost:5433
+#   Redis                                                  -> localhost:6379
+#   Debezium Server: every change to the `inventory` table -> Redis stream mb.public.inventory
+#
+#   docker compose -f workflows/inventory/infra/docker-compose.inventory.yml up -d --wait postgres redis
+#   python -m workflows.inventory.setup_db --dataset ../merchant_bot_dataset_next
+#   docker compose -f workflows/inventory/infra/docker-compose.inventory.yml --profile cdc up -d debezium
+#   .env: DATABASE_URL=postgresql://postgres:postgres@localhost:5433/merchant_bot  INVENTORY_ALERTS=cdc
+#
+# Without Debezium, leave INVENTORY_ALERTS unset: alerts are checked right after each stock write instead.
+name: blueocean-inventory
+
+services:
+  postgres:
+    image: postgres:16.4
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: merchant_bot
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=4", "-c", "max_wal_senders=4"]
+    ports: ["5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d merchant_bot"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.2.5
+    ports: ["6379:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  debezium:
+    image: quay.io/debezium/server:2.7.3.Final
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    volumes:
+      - ./debezium/application.properties:/debezium/conf/application.properties:ro
+    restart: on-failure
+    profiles: ["cdc"]   # start after setup_db has created the publication
+
+volumes:
+  pgdata:
+  redisdata:
