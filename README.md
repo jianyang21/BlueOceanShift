@@ -46,13 +46,29 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `VONAGE_API_SECRET` | sending replies | Vonage API secret |
 | `VONAGE_FROM_NUMBER` | optional | Sender number, digits only (default: the sandbox number) |
 | `VONAGE_MESSAGES_URL` | optional | Messages API endpoint (default: sandbox; production is `https://api.nexmo.com/v1/messages`) |
-| `VONAGE_SIGNATURE_SECRET` | from Phase 1 | Secret for verifying Vonage's signed webhooks |
-| `WEBHOOK_TOKEN` | from Phase 1 | Fallback shared secret, sent as `?token=` on the webhook URL |
-| `APP_ENV` | from Phase 1 | `dev` or `prod`; only `dev` accepts unsigned webhooks |
+| `VONAGE_SIGNATURE_SECRET` | webhook auth | Signature secret (Vonage Dashboard → Settings); webhooks must carry a valid signed JWT |
+| `WEBHOOK_TOKEN` | webhook auth | Used only if there's no signature secret: webhook URLs must end in `?token=<this>` |
+| `APP_ENV` | webhook auth | `dev` or `prod`; with no secret set, only `dev` accepts webhooks (unauthenticated) |
 | `ALERT_TZ` | optional | Timezone for alert times (default `Asia/Kolkata`) |
 | `ALERT_EOD_TIME` | from Phase 5 | When "drops below" daily thresholds are checked (default `21:30`) |
 | `ADVISORY_TIME` | from Phase 5 | When nightly advisory alerts run (default `22:00`) |
 | `DEV_USERS_FILE` | optional | JSON file of extra dev users loaded by `db.seed` (default `db/dev_users.local.json`) |
+
+### Webhook security
+
+`python -m whatsapp.server` prints its mode at startup. Every `/webhooks/*` request is checked
+(`whatsapp/security.py`) and gets a 401 if it fails:
+
+| Mode | When | What a webhook needs |
+| --- | --- | --- |
+| `jwt` | `VONAGE_SIGNATURE_SECRET` is set | Vonage's signed JWT (`Authorization: Bearer …`): matching `VONAGE_API_KEY`, under 5 minutes old, `payload_hash` matching the body |
+| `token` | else `WEBHOOK_TOKEN` is set | `?token=<WEBHOOK_TOKEN>` at the end of the inbound and status URLs in the Vonage dashboard |
+| `open` | else `APP_ENV=dev` | Nothing. Local testing only; the server prints a warning |
+| `closed` | otherwise | Everything is rejected |
+
+The first webhook after startup logs whether it arrived signed. Use that to choose `jwt` (signed) or
+`token` (unsigned, e.g. if the sandbox doesn't sign). The server also skips Vonage retries
+(same `message_uuid`) and rate-limits to 10 messages a minute per phone and 100 a minute overall.
 
 ### Testing with your own WhatsApp number
 
