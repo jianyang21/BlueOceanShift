@@ -18,3 +18,4 @@ env/
 Thumbs.db
 desktop.ini
 .DS_Store
+docker-compose.yml
