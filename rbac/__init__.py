@@ -18,6 +18,10 @@ Usage
     # d.scope is what they actually get: PERSONAL / DEPARTMENT / BUSINESS
     # d.note explains when it was narrowed ("Only managers and owners can alert everyone...")
 
+    # Acting on one department (team changes): managers must be in that department itself.
+    d = authorize(sender_phone, Permission.MEMBERS_MANAGE,
+                  domain=Domain.INVENTORY, department_id="dep_mega_inv")
+
     # Who receives something with a given scope (resolved live, so joiners/leavers are handled):
     from rbac import audience
     people = audience(d.scope, business_id=d.business_id,
