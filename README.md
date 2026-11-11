@@ -78,6 +78,9 @@ pytest                                    # + live Groq calls (~2 min)
 
 Integration/LLM tests skip themselves if Docker or the Groq key isn't available, and clean up the rows they create.
 
+CI (`.github/workflows/tests.yml`) runs the setup steps above and `pytest -m "not llm"` on every push and
+pull request. It fails, rather than skipping, if Postgres or Redis doesn't come up. LLM tests only run locally.
+
 ## RBAC in one minute
 
 See `rbac/__init__.py` for usage. Roles: `owner` (whole business), `dept_manager` and `staff`
