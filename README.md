@@ -9,6 +9,7 @@ workflows/
   alerts/          threshold / scheduled / advisory alerts   python -m workflows.alerts --as <phone> "<text>"
   finance/         (to do)
   inventory/       (to do)
+  team/            add / remove / list staff, choose a business   python -m workflows.team --as <phone> "<text>"
 rbac/              shared permission gate - every workflow calls rbac.authorize() first
 db/                connection.py, schema.sql, seed.py        python -m db.seed
 tests/             pytest
@@ -99,3 +100,28 @@ Integration/LLM tests skip themselves if Docker or the Groq key isn't available,
 See `rbac/__init__.py` for usage. Roles: `owner` (whole business), `dept_manager` and `staff`
 (only their department's domain). Postgres is the source of truth; Redis caches each user's roles —
 call `rbac.invalidate_user(phone)` after changing `users` / `memberships`.
+
+What each role may do is `ROLE_PERMISSIONS` in `rbac/permissions.py`:
+
+| Permission | Owner | Dept manager | Staff |
+| --- | --- | --- | --- |
+| `FINANCE_VIEW`, `INVENTORY_VIEW`, `INVENTORY_WRITE`, `ALERTS_CREATE` | ✓ | ✓ (their department's domain) | ✓ (their department's domain) |
+| `FINANCE_WRITE` | ✓ | ✓ (their department's domain) | ✗ |
+| `MEMBERS_MANAGE`: add, remove or list staff | ✓ | ✓ (only departments they manage) | ✗ |
+| `MANAGERS_MANAGE`: anything involving a manager | ✓ | ✗ | ✗ |
+
+## Team commands on WhatsApp
+
+Checked before the classifier (`workflows/team/`). Every change is confirmed first and written to `audit_log`:
+
+```text
+add Ravi 98000 00201 to Stock as staff      -> "Add Ravi (+91 98000 00201) to Stock as staff? Reply YES to confirm."
+make Meena manager of Accounts               (owners only: managers can't create managers)
+remove Ravi            Ravi-a remove pannu   (Tanglish works too)
+list my team                                 (names and roles; managers see their own departments)
+switch to megamart                           (people in more than one business; or reply 1 / 2 to the list)
+```
+
+YES (or ok / aama / sari) applies the change, NO cancels it, and any other message drops it. Changes wait at
+most 10 minutes. Owners are only set up through `db/seed.py`. A new person gets a welcome message, but the Vonage
+sandbox only delivers it if their number has joined the sandbox.
