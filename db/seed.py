@@ -158,8 +158,10 @@ def main(dev_users_file: str | None = None) -> None:
             DEPARTMENTS,
         )
         conn.cursor().executemany(
+            # active_business_id is reset so every run (and test session) starts with no business chosen.
             """INSERT INTO users (user_id, phone, name) VALUES (%s, %s, %s)
-               ON CONFLICT (user_id) DO UPDATE SET phone = EXCLUDED.phone, name = EXCLUDED.name, is_active = TRUE""",
+               ON CONFLICT (user_id) DO UPDATE SET phone = EXCLUDED.phone, name = EXCLUDED.name, is_active = TRUE,
+                                                   active_business_id = NULL""",
             SEED_USERS,
         )
         conn.execute("DELETE FROM memberships WHERE user_id = ANY(%s)", ([u[0] for u in SEED_USERS],))

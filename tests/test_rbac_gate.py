@@ -181,6 +181,36 @@ def test_two_businesses_needs_business_id():
     assert d.allowed and d.business_id == "b2"
 
 
+def two_business_person(active=None, b2_until=None):
+    p = person(m(Role.STAFF, D.FINANCE, "f1", biz="b1"),
+               m(Role.STAFF, D.INVENTORY, "i2", biz="b2", valid_until=b2_until))
+    p.active_business_id = active
+    return p
+
+
+def test_numbered_prompt_is_sorted_by_name():
+    d = decide(two_business_person(), P.FINANCE_VIEW)
+    assert d.reason == "You work with more than one business. Reply 1 for B1, 2 for B2."
+
+
+def test_chosen_business_is_used():
+    d = decide(two_business_person(active="b2"), P.INVENTORY_VIEW)
+    assert d.allowed and d.business_id == "b2"
+    # only b2's memberships count: their finance role is in b1
+    assert "don't work in finance" in decide(two_business_person(active="b2"), P.FINANCE_VIEW).reason
+
+
+def test_chosen_business_that_expired_asks_again():
+    d = decide(two_business_person(active="b2", b2_until=PAST), P.FINANCE_VIEW)
+    assert d.allowed and d.business_id == "b1"  # only one current business left: no question needed
+    who = two_business_person(active="gone")
+    assert "Reply 1 for B1, 2 for B2" in decide(who, P.FINANCE_VIEW).reason
+
+
+def test_explicit_business_id_wins_over_the_choice():
+    assert decide(two_business_person(active="b2"), P.FINANCE_VIEW, business_id="b1").business_id == "b1"
+
+
 def test_alerts_permission_requires_domain():
     from rbac import authorize
 

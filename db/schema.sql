@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS users (
     phone          VARCHAR(20)  NOT NULL UNIQUE CHECK (phone ~ '^[0-9]{8,15}$'),
     name           TEXT         NOT NULL,
     is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
+    -- For people in more than one business: the one they're acting for ("switch to ..."). NULL = not chosen.
+    active_business_id VARCHAR(64) REFERENCES businesses(business_id) ON DELETE SET NULL,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 

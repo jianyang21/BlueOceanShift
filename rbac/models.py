@@ -56,6 +56,7 @@ class Principal(BaseModel):
     phone: str
     name: str
     is_active: bool
+    active_business_id: Optional[str] = None  # chosen with "switch to ..." when in more than one business
     memberships: list[Membership] = Field(default_factory=list)
 
     def current_memberships(self, business_id: Optional[str] = None) -> list[Membership]:
@@ -65,6 +66,26 @@ class Principal(BaseModel):
             for m in self.memberships
             if m.is_current(now) and (business_id is None or m.business_id == business_id)
         ]
+
+    def business_choices(self) -> list[tuple[str, str]]:
+        """(business_id, name) of each business with a current membership, sorted by name.
+        This order is the numbering used in choose_business_prompt()."""
+        names = {m.business_id: m.business_name for m in self.current_memberships()}
+        return sorted(names.items(), key=lambda item: (item[1].lower(), item[0]))
+
+    def acting_business_id(self, business_id: Optional[str] = None) -> Optional[str]:
+        """The business this person acts for: the one asked for, else their only one, else the one they chose.
+        None if they belong to several and haven't chosen (or their choice is no longer current)."""
+        ids = [b for b, _ in self.business_choices()]
+        if business_id is not None:
+            return business_id if business_id in ids else None
+        if len(ids) == 1:
+            return ids[0]
+        return self.active_business_id if self.active_business_id in ids else None
+
+    def choose_business_prompt(self) -> str:
+        options = ", ".join(f"{i} for {name}" for i, (_, name) in enumerate(self.business_choices(), 1))
+        return f"You work with more than one business. Reply {options}."
 
 
 class Decision(BaseModel):

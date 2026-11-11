@@ -94,12 +94,11 @@ def _decide(
     if not mems:
         return _deny(perm, "You don't have an active role in any business right now.", principal, domain=dom)
 
-    businesses = {m.business_id: m.business_name for m in mems}
-    if len(businesses) > 1:
-        names = ", ".join(sorted(businesses.values()))
-        return _deny(perm, f"You're registered with more than one business ({names}). Please say which one.",
-                     principal, domain=dom)
-    biz = next(iter(businesses))
+    # More than one business: use the one asked for, else the one they chose ("switch to ...").
+    biz = principal.acting_business_id(business_id)
+    if biz is None:
+        return _deny(perm, principal.choose_business_prompt(), principal, domain=dom)
+    mems = [m for m in mems if m.business_id == biz]
     base = dict(permission=perm.value, user_id=principal.user_id, business_id=biz, domain=dom)
 
     # Owner: everything in the business.
