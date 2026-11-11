@@ -26,6 +26,7 @@ from whatsapp.security import auth_mode, check_webhook, describe_auth_header, st
 from whatsapp.sender import send_text
 from workflows.alerts import process_alert
 from workflows.alerts.notify import is_stop, stop_latest
+from workflows.team import handle_command as handle_team_command
 
 log = logging.getLogger(__name__)
 app = Flask(__name__)
@@ -113,6 +114,8 @@ def handle_message(sender: str, name: str, text: str) -> Outcome:
             if is_stop(text):  # reply to an alert notification - no LLM needed
                 out.category = "STOP"
                 out.reply = stop_latest(sender)
+            elif (team_reply := handle_team_command(text, principal)) is not None:
+                out.category, out.reply = "Team", team_reply  # business choice / team changes
             else:
                 out.category = classify(text)
                 lap("classify")

@@ -139,11 +139,19 @@ def bot(monkeypatch):
     monkeypatch.setattr(srv, "process_alert", lambda text, phone: AlertResult(
         "created", "Threshold alert created just for you."))
     monkeypatch.delattr(srv.inventory, "handle", raising=False)
+    monkeypatch.setattr(srv, "handle_team_command", lambda text, principal: None)  # not a team command
 
     def set_category(category):
         monkeypatch.setattr(srv, "classify", lambda text: category)
 
     return SimpleNamespace(sender=sender, category=set_category)
+
+
+def test_team_command_replies_without_the_classifier(bot, monkeypatch):
+    monkeypatch.setattr(srv, "handle_team_command", lambda text, principal: "Done, you're now using B2.")
+    monkeypatch.setattr(srv, "classify", boom)
+    out = srv.handle_message(PHONE, "Dev", "2")
+    assert (out.category, out.reply) == ("Team", "Done, you're now using B2.")
 
 
 @pytest.mark.parametrize(
