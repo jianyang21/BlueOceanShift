@@ -29,7 +29,7 @@ _ACTION_TEXT = {
     Permission.FINANCE_WRITE: "make finance entries",
     Permission.INVENTORY_VIEW: "view inventory data",
     Permission.INVENTORY_WRITE: "make inventory changes",
-    Permission.MEMBERS_MANAGE: "add or remove staff",
+    Permission.MEMBERS_MANAGE: "manage staff",
     Permission.MANAGERS_MANAGE: "add, remove or change managers",
 }
 
