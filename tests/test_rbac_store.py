@@ -3,6 +3,7 @@ import pytest
 
 import rbac.store as store
 from db import get_conn
+from db.seed import SEED_USERS
 from rbac import Audience, Domain, Permission, Scope, audience, authorize, get_principal, invalidate_user
 from tests.conftest import (
     MEGA_EXPIRED_HELPER,
@@ -17,6 +18,12 @@ pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("seeded_db")]
 
 def _cached(phone):
     return store._client().exists(store._key(phone))
+
+
+def _seed_names(rows):
+    """Names of the fixed seed users only: local dev users (db/dev_users.local.json) may be in these teams too."""
+    seed_phones = {phone for _, phone, _ in SEED_USERS}
+    return {r["name"] for r in rows if r["phone"] in seed_phones}
 
 
 def test_loader_reads_memberships_from_postgres():
@@ -80,11 +87,11 @@ def test_expired_helper_denied_end_to_end():
 def test_department_audience_excludes_expired_staff():
     d = authorize(MEGA_INV_MANAGER, Permission.ALERTS_CREATE, domain=Domain.INVENTORY, audience=Audience.EVERYONE)
     assert d.scope is Scope.DEPARTMENT
-    names = {r["name"] for r in audience(d.scope, business_id=d.business_id,
-                                         creator_user_id=d.user_id, department_id=d.department_id)}
+    names = _seed_names(audience(d.scope, business_id=d.business_id,
+                                 creator_user_id=d.user_id, department_id=d.department_id))
     assert names == {"Arjun", "Ravi"}
 
 
 def test_business_audience():
-    names = {r["name"] for r in audience(Scope.BUSINESS, business_id="biz_megamart", creator_user_id="u_priya")}
-    assert names == {"Priya Kulkarni", "Arjun", "Ravi", "Meena", "Kiran", "Anil (works at both stores)"}
+    names = _seed_names(audience(Scope.BUSINESS, business_id="biz_megamart", creator_user_id="u_priya"))
+    assert names =={"Priya Kulkarni", "Arjun", "Ravi", "Meena", "Kiran", "Anil (works at both stores)"}

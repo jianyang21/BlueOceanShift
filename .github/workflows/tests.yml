@@ -1,0 +1,52 @@
+# Runs the tests (everything except live LLM calls) on every push and pull request,
+# against Postgres + Redis started from docker-compose.example.yml the same way the README does.
+# No secrets are needed: the `llm` tests stay local (cost, and Groq's tokens-per-minute limit).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:  # a newer push to the same branch cancels the older run
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: "**/requirements.txt"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          # The inventory workflow has its own extra packages; its tests can't import without them.
+          if [ -f workflows/inventory/requirements.txt ]; then pip install -r workflows/inventory/requirements.txt; fi
+
+      - name: Start Postgres and Redis (the README's setup steps)
+        run: |
+          cp docker-compose.example.yml docker-compose.yml
+          cp .env.example .env
+          docker compose up -d --wait
+
+      - name: Fail if Postgres or Redis is unreachable (otherwise integration tests would skip and pass)
+        run: python -c "from tests.conftest import _services_up; r = _services_up(); assert r is None, r"
+
+      - name: Seed dev data
+        run: python -m db.seed
+
+      - name: Offline tests
+        run: pytest -m "not integration and not llm"
+
+      - name: Integration tests (Postgres + Redis)
+        run: pytest -m "not llm" -rs

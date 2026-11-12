@@ -1,0 +1,6 @@
+# Inventory workflow, on top of the repo's requirements.txt:
+#   pip install -r requirements.txt -r workflows/inventory/requirements.txt
+rapidfuzz==3.14.6
+google-genai==3.0.0
+pillow==13.0.0
+pypdfium2==4.30.0      # supplier bills sent as PDF
