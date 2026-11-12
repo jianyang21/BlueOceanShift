@@ -11,7 +11,7 @@ def rule(**kw):
 
 def test_threshold_normalises_names():
     r = rule(alert_type="threshold", metric=" Stock ", entity="Maggi", operator="lt", value=20)
-    assert (r.metric, r.entity, r.value, r.cooldown_minutes) == ("stock", "maggi", 20.0, 60)
+    assert (r.metric, r.entity, r.value, r.cooldown_minutes) == ("stock", "maggi", 20.0, 1440)
 
 
 def test_threshold_rejects_unknown_operator():

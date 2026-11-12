@@ -6,6 +6,8 @@
 2. db/schema.sql (RBAC + alerts tables), unchanged - it is idempotent.
 3. workflows/inventory/sql/*.sql: stock triggers (stock never below 0), bill_extractions, shop_memory, undo,
    stock_alerts.
+   Then workflows/alerts/sql/cdc.sql: publication dbz_alerts, kept by a trigger to only the tables that
+   active alerts need (metric -> table map from workflows/alerts/metrics.py).
 4. Links the dataset's shops to RBAC: every merchant becomes a business (business_id = merchant_id) with a
    "Stock" (inventory) and an "Accounts" (finance) department; employees become users (WhatsApp number with 91);
    owner -> owner, employee -> staff in Stock. Then drops the cached RBAC entries for those numbers.
@@ -92,6 +94,11 @@ def main(argv=None) -> None:
         for f in sorted((HERE / "sql").glob("*.sql")):
             conn.execute(f.read_text(encoding="utf8"))
             print(f"applied {f.relative_to(REPO)}")
+        conn.execute((REPO / "workflows" / "alerts" / "sql" / "cdc.sql").read_text(encoding="utf8"))
+        from workflows.alerts.metrics import install
+        install(conn)
+        print("applied workflows/alerts/sql/cdc.sql; Debezium streams:",
+              ", ".join(conn.execute("SELECT alerts_wanted_tables()").fetchone()[0]) or "(nothing yet)")
         phones = link_rbac(conn)
     from rbac import invalidate_users
     invalidate_users(phones)

@@ -46,7 +46,9 @@ class ThresholdRule(_Base):
     value: float = Field(description="Numeric threshold to compare against.")
     unit: Optional[str] = Field(None, description="Unit if stated, e.g. 'units', 'cartons', 'INR'.")
     cooldown_minutes: int = Field(
-        60, ge=0, description="Minimum minutes between repeat notifications while the condition stays true."
+        1440, ge=0,
+        description="After an alert is sent, no repeat for this many minutes (default 24 h, to avoid spam). "
+        "Only change it if the user asks, e.g. 'remind me at most every hour' -> 60.",
     )
 
     @field_validator("metric", "entity", "unit")

@@ -44,6 +44,10 @@ SYSTEM_PROMPT = """You convert a business user's chat message into an alert rule
 There are exactly three alert types:
 1. "threshold"  - fires when a live value crosses a number.
    e.g. "tell me when Maggi stock goes below 20" -> metric=stock, entity=maggi, operator=lt, value=20
+   metric must be one of: stock, price (selling price), cost (purchase price), sales (today's sales; with an
+   entity = that item's quantity sold today), balance (bank balance).
+   e.g. "alert me if today's sales cross 50000" -> metric=sales, entity=null, operator=gt, value=50000
+   e.g. "tell me if bank balance drops below 10000" -> metric=balance, entity=null, operator=lt, value=10000
 2. "scheduled"  - fires on the clock (a recurring report or a one-time reminder).
    e.g. "send me sales every day at 10 PM" -> action=report, subject=sales, frequency=daily, time_of_day=22:00
    e.g. "remind me tomorrow at 3pm to pay the supplier" -> action=reminder, frequency=once, run_at=<ISO datetime>
@@ -166,6 +170,43 @@ _SCOPE_TEXT = {
 }
 
 
+def watch_problem(rule) -> Optional[str]:
+    """A threshold alert we could never fire (metric with no data source, or an item metric without an item)
+    -> the question to ask instead of saving it. None when it can be watched."""
+    if rule.alert_type != "threshold":
+        return None
+    from workflows.alerts.metrics import METRICS, metric
+    mt = metric(rule.metric)
+    if mt is None:
+        names = ", ".join(m.name for m in METRICS)
+        return f"I can't watch \"{rule.metric}\" yet. I can alert on: {names}. Which one did you mean?"
+    if mt.entity == "required" and not rule.entity:
+        return f"Which item should I watch the {mt.name} of?"
+    return None
+
+
+def item_problem(rule, business_id: Optional[str]) -> Optional[str]:
+    """The alert names an item this shop doesn't sell ("football" at a bakery) -> ask, don't save an alert that
+    can never fire. Shops without a product catalogue are not checked (nothing to check against)."""
+    if rule.alert_type != "threshold" or not rule.entity or not business_id:
+        return None
+    from workflows.alerts.metrics import metric
+    mt = metric(rule.metric)
+    if mt is None or mt.entity == "none":
+        return None
+    try:
+        from workflows.inventory.catalog import load_catalog
+        if not load_catalog(business_id):
+            return None
+    except Exception:                                 # no shop data loaded (dev seed only)
+        return None
+    from workflows.alerts.threshold import resolve_entity
+    if resolve_entity(business_id, rule.entity) is None:
+        return (f"I couldn't find \"{rule.entity}\" in your products. Please send the alert again with the "
+                f"item's name as you sell it, or its code (e.g. B004).")
+    return None
+
+
 # --------------------------------------------------------------------------- #
 # Entry point used by the orchestrator / WhatsApp bot
 # --------------------------------------------------------------------------- #
@@ -177,11 +218,19 @@ def process_alert(text: str, phone: str, conn: Optional[psycopg.Connection] = No
     if extraction.rule is None:
         return AlertResult("needs_clarification", extraction.clarification or "", extraction=extraction)
 
+    problem = watch_problem(extraction.rule)
+    if problem:
+        return AlertResult("needs_clarification", problem, extraction=extraction)
+
     decision = authorize(
         phone, Permission.ALERTS_CREATE, domain=Domain(extraction.domain), audience=Audience(extraction.audience)
     )
     if not decision:
         return AlertResult("denied", decision.reason, extraction=extraction, decision=decision)
+
+    problem = item_problem(extraction.rule, decision.business_id)
+    if problem:
+        return AlertResult("needs_clarification", problem, extraction=extraction, decision=decision)
 
     own_conn = conn is None
     conn = conn or get_conn()

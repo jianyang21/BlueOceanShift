@@ -17,7 +17,8 @@ _local = threading.local()
 
 def connect() -> psycopg.Connection:
     """A new connection (the caller owns it)."""
-    return psycopg.connect(os.environ["DATABASE_URL"], autocommit=True)
+    return psycopg.connect(os.environ["DATABASE_URL"], autocommit=True,
+                           connect_timeout=int(os.getenv("DB_CONNECT_TIMEOUT", "10")))
 
 
 def db() -> psycopg.Connection:

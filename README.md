@@ -7,6 +7,7 @@ whatsapp/          Vonage webhook server            python -m whatsapp.server
 orchestrator/      message → workflow classifier
 workflows/
   alerts/          threshold / scheduled / advisory alerts   python -m workflows.alerts --as <phone> "<text>"
+                   threshold alerts fire via Debezium -> Kafka   python -m workflows.alerts.cdc
   finance/         (to do)
   inventory/       (to do)
 rbac/              shared permission gate - every workflow calls rbac.authorize() first

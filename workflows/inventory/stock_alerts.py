@@ -11,15 +11,13 @@ Two kinds of alert are checked on each change of an `inventory` row:
        back_in_stock stock arrived for an item customers asked for (open wishlists)
    Sent only when an item gets WORSE, and the same item+level is not repeated within REPEAT_HOURS.
 
-2. Threshold alerts people created with the Alerts workflow ("tell me when Maggi stock goes below 20",
-   alerts table, metric=stock). The entity ("maggi") is matched to a product the same way bill lines are.
-   Fires when the condition becomes true (not on every change while it stays true), respects the rule's
-   cooldown_minutes, and is delivered with workflows.alerts.notify.fire_alert (so STOP works on it).
+2. Threshold alerts people created with the Alerts workflow ("tell me when Maggi stock goes below 20").
+   Handled by workflows/alerts/threshold.py, which covers every metric (stock, price, cost, sales, balance).
 
 Where the changes come from (INVENTORY_ALERTS):
     inline (default)  checked right after this workflow writes stock (no extra services)
-    cdc               Debezium streams every `inventory` change to Redis; run_cdc() reads it, so stock changed
-                      by anything (an ERP sync, a manual SQL fix) is checked too
+    cdc               Debezium -> Kafka -> workflows/alerts/cdc.py, so a change made by anything (an ERP sync,
+                      a manual SQL fix) is checked too. Debezium streams only the tables active alerts need.
 """
 from __future__ import annotations
 
@@ -28,17 +26,15 @@ import datetime as dt
 import json
 import math
 import os
-import time
 
 from workflows.inventory.catalog import load_catalog, suppliers_of
 from workflows.inventory.store import db
 
 MODE = os.environ.get("INVENTORY_ALERTS", "inline")
-STREAM, GROUP, OUTBOX = "mb.public.inventory", "inventory-alerts", "wa:outbox"
+OUTBOX = "wa:outbox"
 RANK = {"ok": 0, "low": 1, "critical": 2, "out_of_stock": 3}
-REPEAT_HOURS = 12
+REPEAT_HOURS = 24            # same item + level at most once a day
 COVER_TARGET_DAYS = 5           # suggested order lasts this many days after it arrives
-STOCK_METRICS = ("stock", "quantity", "qty", "inventory", "units", "count")
 ROW_COLS = ("merchant_id", "sku", "qty_on_hand", "unit", "reorder_level", "avg_daily_sales_14d", "days_of_cover",
             "status", "shortfall", "updated_at")
 
@@ -86,7 +82,7 @@ def stock_team(merchant_id: str) -> list[tuple[str, str]]:
 
 class Evaluator:
     def __init__(self):
-        self._low_days, self._rules_sku = {}, {}
+        self._low_days = {}
 
     def low_days(self, m):
         if m not in self._low_days:
@@ -148,13 +144,19 @@ class Evaluator:
         return head + tail + (f" Suggested order: {sug}." if need > 0 else "")
 
     def send_builtin(self, m, sku, level, qty, text):
-        if not text or db().execute("SELECT 1 FROM stock_alerts WHERE merchant_id=%s AND sku=%s AND level=%s AND "
-                                    "created_at > now() - make_interval(hours => %s)",
-                                    (m, sku, level, REPEAT_HOURS)).fetchone():
+        if not text:
             return None
         team = stock_team(m)
-        db().execute("INSERT INTO stock_alerts (merchant_id, sku, level, qty, message, sent_to) VALUES (%s,%s,%s,%s,%s,%s)",
-                     (m, sku, level, qty, text, ",".join(p for _, p in team)))
+        conn = db()
+        # check + record under a per (shop, item, level) lock, so two consumers (or a consumer and the inline
+        # path) handling the same change can't both decide to send it
+        with conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"stock_alert:{m}:{sku}:{level}",))
+            if conn.execute("SELECT 1 FROM stock_alerts WHERE merchant_id=%s AND sku=%s AND level=%s AND "
+                            "created_at > now() - make_interval(hours => %s)", (m, sku, level, REPEAT_HOURS)).fetchone():
+                return None
+            conn.execute("INSERT INTO stock_alerts (merchant_id, sku, level, qty, message, sent_to) "
+                         "VALUES (%s,%s,%s,%s,%s,%s)", (m, sku, level, qty, text, ",".join(p for _, p in team)))
         for _, phone in team:
             deliver(phone, text, merchant_id=m, kind=level, sku=sku)
         return {"kind": level, "sku": sku, "to": [p for _, p in team], "text": text}
@@ -171,42 +173,6 @@ class Evaluator:
                                  f"{waiting} customer{'s' if waiting > 1 else ''} asked for it - reply NOTIFY {sku} "
                                  f"to message them.")
 
-    # ------------------------------------------------------------ threshold alerts from the Alerts workflow
-    def rule_sku(self, m, entity):
-        if (m, entity) not in self._rules_sku:
-            from workflows.inventory.bill_flow import resolve_item
-            self._rules_sku[(m, entity)] = resolve_item(entity, m)
-        return self._rules_sku[(m, entity)]
-
-    def threshold_rules(self, m, sku, before, after) -> list:
-        from workflows.alerts.models import ThresholdRule
-        rows = db().execute("SELECT alert_id, rule FROM alerts WHERE business_id=%s AND alert_type='threshold' "
-                            "AND is_active AND rule->>'metric' = ANY(%s)", (m, list(STOCK_METRICS))).fetchall()
-        out = []
-        for alert_id, raw in rows:
-            rule = ThresholdRule.model_validate(raw)
-            if not rule.entity or self.rule_sku(m, rule.entity) != sku:
-                continue
-            ops = {"lt": float.__lt__, "lte": float.__le__, "gt": float.__gt__, "gte": float.__ge__, "eq": float.__eq__}
-            cond = ops[rule.operator.value]
-            qa, qb = _f(after.get("qty_on_hand")), _f(before.get("qty_on_hand")) if before else None
-            if qa is None or not cond(qa, rule.value) or (qb is not None and cond(qb, rule.value)):
-                continue                                        # only when it BECOMES true
-            if db().execute("SELECT 1 FROM alert_deliveries WHERE alert_id=%s AND sent_at > now() - make_interval(mins => %s)",
-                            (alert_id, rule.cooldown_minutes)).fetchone():
-                continue
-            out.append((alert_id, rule, qa))
-        return out
-
-    def fire_threshold(self, m, sku, after, alert_id, rule, qty):
-        from workflows.alerts.notify import fire_alert
-        p = load_catalog(m).get(sku)
-        word = {"lt": "below", "lte": "at or below", "gt": "above", "gte": "at or above", "eq": "at"}[rule.operator.value]
-        text = (f"{p.name if p else sku} stock is now {qty:g} {after.get('unit') or ''} "
-                f"(you asked to know when it is {word} {rule.value:g}{' ' + rule.unit if rule.unit else ''}).")
-        n = fire_alert(alert_id, text, send=lambda to, t: deliver(to, t, merchant_id=m, kind="threshold", sku=sku))
-        return {"kind": "threshold", "alert_id": alert_id, "sku": sku, "sent": n, "text": text}
-
     # ------------------------------------------------------------ one change
     def handle(self, before: dict | None, after: dict | None) -> list:
         before, after = before or {}, after or {}
@@ -221,8 +187,8 @@ class Evaluator:
             out.append(self.send_builtin(m, sku, la, _f(after.get("qty_on_hand")), self.text(m, after, la)))
         if (_f(before.get("qty_on_hand")) or 0) <= 0 < (_f(after.get("qty_on_hand")) or 0):
             out.append(self.back_in_stock(m, sku, after))
-        for alert_id, rule, qty in self.threshold_rules(m, sku, before, after):
-            out.append(self.fire_threshold(m, sku, after, alert_id, rule, qty))
+        from workflows.alerts.threshold import on_change
+        out.extend(on_change("inventory", before, after))
         return [o for o in out if o]
 
 
@@ -253,42 +219,16 @@ def watch(merchant_id: str, skus):
                 EVALUATOR.handle(before.get(sku), a)
             except Exception as e:  # an alert failure must never undo a saved bill
                 print(f"[inventory alerts] {sku}: {e!r}", flush=True)
+    try:                            # a sale bill also moves today's sales (sales alerts)
+        from workflows.alerts.threshold import on_change
+        on_change("sales", None, {"merchant_id": merchant_id})
+    except Exception as e:
+        print(f"[inventory alerts] sales: {e!r}", flush=True)
 
 
-# ---------------------------------------------------------------- cdc mode (Debezium -> Redis stream)
+# ---------------------------------------------------------------- cdc mode
 
-def run_cdc(block_ms: int = 5000, once: bool = False) -> None:
-    import redis
-    r = redis.Redis.from_url(os.environ.get("REDIS_URL", "redis://localhost:6379/0"), decode_responses=True)
-    try:
-        r.xgroup_create(STREAM, GROUP, id="$", mkstream=True)
-    except redis.ResponseError as e:
-        if "BUSYGROUP" not in str(e):
-            raise
-    while True:
-        for _, entries in r.xreadgroup(GROUP, "w1", {STREAM: ">"}, count=50, block=block_ms) or []:
-            for eid, fields in entries:
-                for v in fields.values():          # Debezium redis sink: {key_json: value_json}
-                    try:
-                        ev = json.loads(v) if v else {}
-                    except ValueError:
-                        continue
-                    ev = ev.get("payload", ev)
-                    try:
-                        for msg in EVALUATOR.handle(ev.get("before"), ev.get("after")):
-                            print(f"[inventory alert] {msg}", flush=True)
-                    except Exception as e:
-                        print(f"[inventory alerts] event failed: {e!r}", flush=True)
-                r.xack(STREAM, GROUP, eid)
-        if once:
-            return
-
-
-if __name__ == "__main__":
-    print(f"inventory alerts: reading {STREAM}", flush=True)
-    while True:
-        try:
-            run_cdc()
-        except Exception as e:  # e.g. Redis restarted
-            print("cdc reader error:", e, flush=True)
-            time.sleep(3)
+def run_cdc(once: bool = False) -> None:
+    """Debezium -> Kafka consumer (all alert tables, not just inventory). See workflows/alerts/cdc.py."""
+    from workflows.alerts import cdc
+    cdc.run(once=once)

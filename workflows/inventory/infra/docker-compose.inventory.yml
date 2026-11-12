@@ -1,14 +1,18 @@
 # Local stack for the inventory workflow (optional - the bot also works with your own Postgres + Redis).
 #   Postgres with wal_level=logical (Debezium needs it)  -> localhost:5433
 #   Redis                                                  -> localhost:6379
-#   Debezium Server: every change to the `inventory` table -> Redis stream mb.public.inventory
+#   Kafka (single node, KRaft)                             -> localhost:29092
+#   Debezium Server: tables in publication dbz_alerts      -> Kafka topics mb.public.<table>
+#     (only the tables active alerts need; a trigger on `alerts` keeps that list up to date)
 #
 #   docker compose -f workflows/inventory/infra/docker-compose.inventory.yml up -d --wait postgres redis
 #   python -m workflows.inventory.setup_db --dataset ../merchant_bot_dataset_next
-#   docker compose -f workflows/inventory/infra/docker-compose.inventory.yml --profile cdc up -d debezium
+#   docker compose -f workflows/inventory/infra/docker-compose.inventory.yml --profile cdc up -d --wait kafka debezium
+#   python -m workflows.alerts.cdc        # Kafka -> alert evaluator -> WhatsApp
 #   .env: DATABASE_URL=postgresql://postgres:postgres@localhost:5433/merchant_bot  INVENTORY_ALERTS=cdc
+#         KAFKA_BOOTSTRAP=localhost:29092
 #
-# Without Debezium, leave INVENTORY_ALERTS unset: alerts are checked right after each stock write instead.
+# Without Kafka/Debezium, leave INVENTORY_ALERTS unset: alerts are checked right after each stock write instead.
 name: blueocean-inventory
 
 services:
@@ -35,16 +39,41 @@ services:
       interval: 3s
       retries: 20
 
+  kafka:
+    image: apache/kafka:3.8.0
+    ports: ["29092:29092"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"   # Debezium creates mb.public.<table> on a table's first change
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      retries: 30
+    profiles: ["cdc"]
+
   debezium:
     image: quay.io/debezium/server:2.7.3.Final
     depends_on:
       postgres: {condition: service_healthy}
-      redis: {condition: service_healthy}
+      kafka: {condition: service_healthy}
     volumes:
       - ./debezium/application.properties:/debezium/conf/application.properties:ro
+      - debeziumdata:/debezium/data
     restart: on-failure
     profiles: ["cdc"]   # start after setup_db has created the publication
 
 volumes:
   pgdata:
   redisdata:
+  debeziumdata:
