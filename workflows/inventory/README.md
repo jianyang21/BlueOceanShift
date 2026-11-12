@@ -31,8 +31,8 @@ photo ──► rbac.authorize(INVENTORY_WRITE) ──► vision.py (Gemini, cac
   "Stock" (inventory) and an "Accounts" (finance) department. Its employees become `users` (`91` + their number).
   The dev seed (`db.seed`) still works next to them. A business without stock data gets "Stock tracking isn't set up".
 - **Alerts workflow:**
-  - Its saved threshold rules (`alerts` table, `metric=stock`) are checked on every stock change. This is the
-    "stream evaluator" `alerts/models.py` mentions.
+  - Its saved threshold rules (`alerts` table) are checked by `workflows/alerts/threshold.py`; stock changes go
+    there from `stock_alerts.py` (inline) or from the Kafka consumer (cdc). See "Alerts over CDC" below.
   - They are delivered with `fire_alert`, so STOP works.
   - Built-in warnings go to the owner and the inventory managers.
 - **WhatsApp:** run `python -m workflows.inventory.whatsapp_bridge` instead of `python -m whatsapp.server` (same port,
@@ -54,9 +54,54 @@ python -m db.seed                                                               
 - `DATABASE_URL` and `REDIS_URL`: same as the rest of the repo.
 - `GEMINI_API_KEY`: only for photos not seen before.
 - Optional:
-  - `INVENTORY_ALERTS=cdc` to use the Debezium stream.
+  - `INVENTORY_ALERTS=cdc` to use Debezium -> Kafka (see below); `KAFKA_BOOTSTRAP` (default `localhost:29092`).
   - `GEMINI_MODEL`
   - `INVENTORY_CACHE_DIR`
+
+## Alerts over CDC (Debezium -> Kafka -> WhatsApp)
+
+```
+alerts row (threshold, active) ──trigger──► publication dbz_alerts = only the tables those alerts need
+                                                   │
+Postgres WAL ──► Debezium Server ──► Kafka mb.public.<table> ──► python -m workflows.alerts.cdc
+                                                                   └► threshold.on_change ─► fire_alert ─► WhatsApp
+```
+
+- **Only alerted tables are streamed.** `workflows/alerts/metrics.py` maps each metric to its table(s):
+  stock → `inventory`, price/cost → `products`, sales → `sales` + `sale_items`, balance → `bank_ledger`.
+  A trigger on `alerts` (`workflows/alerts/sql/cdc.sql`) adds a table to the publication when the first alert
+  needs it and drops it when the last one is stopped. `inventory` also stays in while built-in stock rules are on.
+  Check what is streamed: `SELECT alerts_wanted_tables();`
+- **No restart needed.** Debezium reads the live slot, so a newly added table streams immediately; its Kafka topic is
+  created on the first change and the consumer (topic regex `^mb\.public\..*`) joins it within 10 s.
+- **Fires once per crossing.** The evaluator reads the current value from Postgres, stores the result in
+  `alert_state` and sends only on false → true. After a message, the same alert stays quiet for 24 h
+  (`cooldown_minutes`, default 1440; built-in stock warnings: `REPEAT_HOURS = 24`), so a level bouncing around
+  the threshold doesn't spam.
+- **Daily reminder while it stays true.** `workflows/alerts/reminders.py` checks every 15 min: an alert that is
+  still true and has sent nothing for 24 h gets "Still below your limit: Maggi stock is 12 pcs (limit 20) ...".
+  It re-reads the live value first (recovered → no reminder). Runs inside `workflows.alerts.cdc` and the bridge,
+  or alone: `python -m workflows.alerts.reminders [--once]`. Row-locked, so several runners never double-send.
+- Alerts for metrics with no table ("footfall") or item metrics without an item are not saved; the bot asks instead.
+- **Delivery:** at-least-once. Offsets are committed only after an event is handled; a DB/network error is retried
+  (never skipped), any other error 5 times and then skipped. Firing is claimed atomically in `alert_state`, so two
+  consumers can't both send the same alert; a failed send releases the claim for the retry.
+- **Every change is judged in order.** For values a row carries (stock `qty_on_hand`, price, cost, `balance_after`)
+  the evaluator uses the event's own value, so a backlog (consumer down, then catching up) still sees a
+  dip-and-recover. Totals (today's sales) are read from the DB. DB connects time out after 10 s
+  (`DB_CONNECT_TIMEOUT`), so an outage becomes a retry instead of a hang.
+- **Replays:** a new consumer group starts at the oldest event. Built-in stock warnings ignore changes older than
+  `ALERT_MAX_EVENT_AGE_S` (30 min); threshold alerts still check the current value, so they stay correct.
+- **Heartbeat:** Debezium writes `debezium_heartbeat` every 10 s, so the replication slot keeps advancing (and Postgres
+  can recycle WAL) while the watched tables are quiet.
+
+```bash
+docker compose -f workflows/inventory/infra/docker-compose.inventory.yml --profile cdc up -d --wait kafka debezium
+python -m workflows.alerts.cdc
+```
+
+The bridge also starts the consumer in-process when `INVENTORY_ALERTS=cdc`. Upgrading from the Redis stream: re-run
+`setup_db` (creates `dbz_alerts`, drops the old idle `dbz_inventory` slot).
 
 ## Try it without WhatsApp
 
@@ -69,7 +114,7 @@ python -m workflows.inventory --as 919841556677 "STOCK B004 12"    # bakery owne
 ## Tests
 
 ```bash
-pytest tests/test_inventory_offline.py      # no services
+pytest tests/test_inventory_offline.py tests/test_alert_cdc.py      # no services
 pytest tests/test_inventory_flow.py         # Postgres + Redis + shop data; never calls the vision model
 ```
 

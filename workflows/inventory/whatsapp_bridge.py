@@ -103,6 +103,8 @@ def _cdc_forever():
 
 
 if __name__ == "__main__":
+    from workflows.alerts import reminders
+    reminders.start_background()            # daily "still below" reminders (inline and cdc mode)
     if stock_alerts.MODE == "cdc":
         threading.Thread(target=_cdc_forever, daemon=True).start()
     print(f"Listening on http://localhost:3000  (inbound: /webhooks/inbound)  inventory alerts: {stock_alerts.MODE}",
