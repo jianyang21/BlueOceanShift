@@ -2,6 +2,12 @@
 .env.*
 !.env.example
 
+CLAUDE.local.md
+*CLAUDE.local.md
+*.local.md
+# Local dev data such as db/dev_users.local.json (real phone numbers)
+*.local.json
+
 __pycache__/
 *.py[cod]
 .pytest_cache/
