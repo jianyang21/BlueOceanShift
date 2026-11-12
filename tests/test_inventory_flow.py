@@ -21,12 +21,19 @@ BREAD, RUSK = "B004", "B023"
 
 
 @pytest.fixture
-def shop(seeded_db, tmp_path, monkeypatch):
-    from workflows.inventory import stock_alerts
+def shop_data(seeded_db):
+    """Skip unless setup_db loaded the shop data (its products, and the shop people like OWNER as RBAC users)."""
     from workflows.inventory.store import db
 
     if not db().execute("SELECT to_regclass('public.products') IS NOT NULL").fetchone()[0]:
         pytest.skip("shop data not loaded - run python -m workflows.inventory.setup_db --dataset <path>")
+
+
+@pytest.fixture
+def shop(shop_data, tmp_path, monkeypatch):
+    from workflows.inventory import stock_alerts
+    from workflows.inventory.store import db
+
     sent = []
     monkeypatch.setattr(stock_alerts, "SEND", lambda to, text: sent.append((to, text)) or True)
     monkeypatch.setattr(stock_alerts, "MODE", "inline")
@@ -182,7 +189,8 @@ def test_photo_goes_to_inventory(seeded_db, bridge):
     assert calls == [("photo", STAFF, "https://x/y")]
 
 
-def test_commands_go_to_inventory_other_text_to_the_team_server(seeded_db, bridge):
+def test_commands_go_to_inventory_other_text_to_the_team_server(shop_data, bridge):
+    # OWNER is a shop-data user: without setup_db that number isn't in RBAC, so bill_flow.wants() rightly says "not ours"
     client, calls = bridge
     client.post("/webhooks/inbound", json={"message_type": "text", "from": OWNER, "text": "STOCK B004 12"})
     client.post("/webhooks/inbound", json={"message_type": "text", "from": OWNER, "text": "remind me at 5pm"})
