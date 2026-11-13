@@ -176,6 +176,35 @@ def test_declining_sales_advisory_at_advisory_time(shop):
 
 
 @pytest.mark.integration
+def test_weekly_advisory_is_checked_every_7_days(shop):
+    a = shop.alert({"alert_type": "advisory", "metric": "sales", "pattern": "declining", "evaluation": "weekly"})
+    shop.tick(at(21))                                    # sets the first check for 22:00
+    shop.tick(at(22, 1))
+    assert shop.row(a)["next_run_at"] == at(22, day=FRI + timedelta(days=7))
+
+
+@pytest.mark.integration
+def test_a_failing_scheduled_alert_does_not_block_the_others(shop):
+    rule = scheduled(action="reminder", subject="pay rent", frequency="daily", time_of_day="18:00")
+    broken = shop.alert({"alert_type": "scheduled", "frequency": "sometimes"}, domain="general",
+                        next_run_at=at(17))              # a rule that can't be read
+    failing = shop.alert(scheduled(action="reminder", subject="boom", frequency="daily", time_of_day="18:00"),
+                         domain="general", next_run_at=at(17, 30))
+    good = shop.alert(rule, domain="general", next_run_at=at(18))
+
+    def send(to, text):
+        if "boom" in text:
+            raise RuntimeError("Vonage is down")
+        return shop.sender(to, text)
+
+    fired = runner.tick(at(18, 1), send=send, business_id=shop.business_id)
+    assert [f.alert_id for f in fired] == [good]
+    assert shop.row(broken)["next_run_at"] is None       # paused, not retried every minute
+    assert shop.row(failing)["next_run_at"] == at(18, day=FRI + timedelta(days=1))  # moved on regardless
+    assert runner.tick(at(18, 2), send=send, business_id=shop.business_id) == []
+
+
+@pytest.mark.integration
 def test_anomaly_advisory(shop):
     for k, amount in enumerate([950, 1000, 1050, 1000, 980, 1020, 990, 1010], start=1):
         shop.sale(at(10, day=FRI - timedelta(days=7 * k)), amount)
