@@ -27,6 +27,7 @@ DEFAULT_DEV_USERS_FILE = "db/dev_users.local.json"
 BUSINESSES = [
     ("biz_sharma", "Sharma Kirana Store", "kirana"),
     ("biz_megamart", "Pune Megamart", "supermarket"),
+    ("biz_selvi_veg", "Selvi Vegetables", "vegetable_vendor"),  # one person, exempt goods only
 ]
 
 DEPARTMENTS = [  # (department_id, business_id, name, domain)
@@ -46,6 +47,7 @@ SEED_USERS = [  # (user_id, phone, name)
     ("u_kiran", "919800000014", "Kiran"),
     ("u_deepak", "919800000015", "Deepak (Diwali helper)"),
     ("u_anil", "919800000020", "Anil (works at both stores)"),
+    ("u_selvi", "919800000030", "Selvi K"),
 ]
 
 MEMBERSHIPS = [  # (user_id, business_id, role, department_id, valid_until)
@@ -62,6 +64,8 @@ MEMBERSHIPS = [  # (user_id, business_id, role, department_id, valid_until)
     # Someone registered with two businesses
     ("u_anil", "biz_sharma", "staff", "dep_sharma_fin", None),
     ("u_anil", "biz_megamart", "staff", "dep_mega_fin", None),
+    # Selvi Vegetables: a street vendor working alone (no departments)
+    ("u_selvi", "biz_selvi_veg", "owner", None, None),
 ]
 
 
@@ -158,8 +162,10 @@ def main(dev_users_file: str | None = None) -> None:
             DEPARTMENTS,
         )
         conn.cursor().executemany(
+            # active_business_id is reset so every run (and test session) starts with no business chosen.
             """INSERT INTO users (user_id, phone, name) VALUES (%s, %s, %s)
-               ON CONFLICT (user_id) DO UPDATE SET phone = EXCLUDED.phone, name = EXCLUDED.name, is_active = TRUE""",
+               ON CONFLICT (user_id) DO UPDATE SET phone = EXCLUDED.phone, name = EXCLUDED.name, is_active = TRUE,
+                                                   active_business_id = NULL""",
             SEED_USERS,
         )
         conn.execute("DELETE FROM memberships WHERE user_id = ANY(%s)", ([u[0] for u in SEED_USERS],))

@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS users (
     phone          VARCHAR(20)  NOT NULL UNIQUE CHECK (phone ~ '^[0-9]{8,15}$'),
     name           TEXT         NOT NULL,
     is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
+    -- For people in more than one business: the one they're acting for ("switch to ..."). NULL = not chosen.
+    active_business_id VARCHAR(64) REFERENCES businesses(business_id) ON DELETE SET NULL,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
@@ -103,6 +105,10 @@ CREATE TABLE IF NOT EXISTS alerts (
     source_text    TEXT,                         -- original user message, for audit/debug
     visible_ppl    JSONB        NOT NULL DEFAULT '[]'::jsonb,   -- extra people named in the message (non-personal scope only)
     is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
+    -- workers/alert_runner.py: when to check/fire next (scheduled alerts, end-of-day thresholds,
+    -- nightly advisories; NULL = every tick or not set up yet), and when it last fired (cooldowns).
+    next_run_at    TIMESTAMPTZ,
+    last_fired_at  TIMESTAMPTZ,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     FOREIGN KEY (business_id, department_id)
         REFERENCES departments(business_id, department_id) ON DELETE CASCADE,
@@ -113,6 +119,10 @@ CREATE TABLE IF NOT EXISTS alerts (
 -- Scheduler / nightly advisory job: "load all active alerts of type X".
 CREATE INDEX IF NOT EXISTS idx_alerts_active_type
     ON alerts (alert_type) WHERE is_active;
+
+-- Alert runner: "which alerts are due?"
+CREATE INDEX IF NOT EXISTS idx_alerts_due
+    ON alerts (next_run_at) WHERE is_active;
 
 -- "Show me my alerts", newest first.
 CREATE INDEX IF NOT EXISTS idx_alerts_creator_created
@@ -152,3 +162,39 @@ CREATE TABLE IF NOT EXISTS alert_unsubscribes (
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     PRIMARY KEY (alert_id, user_id)
 );
+
+-- =========================================================================
+-- Paytm UPI data. Synthetic for now (data/synthetic/), so is_synthetic marks
+-- the rows `python -m data.synthetic.generate --reset` may delete.
+-- =========================================================================
+CREATE TABLE IF NOT EXISTS transactions (
+    txn_id             VARCHAR(40)    PRIMARY KEY,
+    business_id        VARCHAR(64)    NOT NULL REFERENCES businesses(business_id) ON DELETE CASCADE,
+    ts                 TIMESTAMPTZ    NOT NULL,
+    amount             NUMERIC(12,2)  NOT NULL CHECK (amount > 0),
+    direction          VARCHAR(8)     NOT NULL CHECK (direction IN ('credit', 'debit')),
+    status             VARCHAR(8)     NOT NULL CHECK (status IN ('success', 'failed')),
+    payer_vpa          TEXT,          -- the other side's UPI handle (for debits: who was paid)
+    payer_name         TEXT,
+    counterparty_type  VARCHAR(10)    NOT NULL CHECK (counterparty_type IN ('customer', 'personal', 'supplier')),
+    is_synthetic       BOOLEAN        NOT NULL DEFAULT TRUE
+);
+
+CREATE INDEX IF NOT EXISTS idx_transactions_business_ts ON transactions (business_id, ts);
+CREATE INDEX IF NOT EXISTS idx_transactions_business_payer_ts ON transactions (business_id, payer_vpa, ts);
+
+-- Known outflows (dairy every Monday, rent on the 5th) for the cash-flow forecast.
+CREATE TABLE IF NOT EXISTS planned_payments (
+    payment_id     BIGSERIAL      PRIMARY KEY,
+    business_id    VARCHAR(64)    NOT NULL REFERENCES businesses(business_id) ON DELETE CASCADE,
+    name           TEXT           NOT NULL,
+    amount         NUMERIC(12,2)  NOT NULL CHECK (amount > 0),
+    schedule       VARCHAR(8)     NOT NULL CHECK (schedule IN ('weekly', 'monthly')),
+    weekday        SMALLINT       CHECK (weekday BETWEEN 0 AND 6),        -- weekly: 0 = Monday
+    day_of_month   SMALLINT       CHECK (day_of_month BETWEEN 1 AND 28),  -- monthly
+    is_synthetic   BOOLEAN        NOT NULL DEFAULT TRUE,
+    CONSTRAINT weekly_has_weekday   CHECK ((schedule = 'weekly') = (weekday IS NOT NULL)),
+    CONSTRAINT monthly_has_day      CHECK ((schedule = 'monthly') = (day_of_month IS NOT NULL))
+);
+
+CREATE INDEX IF NOT EXISTS idx_planned_payments_business ON planned_payments (business_id);

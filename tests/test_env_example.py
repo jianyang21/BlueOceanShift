@@ -8,7 +8,7 @@ SKIP_DIRS = {"venv", "env", "__pycache__"}
 # Matches os.getenv, os.environ[...] and os.environ.get called with a quoted name.
 CODE_VAR = re.compile(r"""os\.(?:getenv\(|environ\[|environ\.get\()\s*["'](\w+)["']""")
 COMPOSE_VAR = re.compile(r"\$\{(\w+)")
-README_ROW = re.compile(r"^\| `(\w+)` \|", re.MULTILINE)
+README_ROW = re.compile(r"^\| `([A-Z][A-Z0-9_]*)` \|", re.MULTILINE)  # env var rows, not other tables
 
 
 def _example_keys() -> set[str]:
@@ -37,5 +37,6 @@ def test_every_compose_var_is_in_env_example():
 
 
 def test_readme_table_matches_env_example():
-    readme = set(README_ROW.findall((ROOT / "README.md").read_text(encoding="utf-8")))
-    assert readme == _example_keys()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = readme.split("### Environment variables", 1)[1].split("\n#", 1)[0]  # other tables don't count
+    assert set(README_ROW.findall(section)) == _example_keys()

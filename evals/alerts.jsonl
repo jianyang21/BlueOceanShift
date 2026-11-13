@@ -1,0 +1,40 @@
+{"text": "remind me at 6 pm today to call the supplier", "expected": {"is_alert": true, "domain": "general", "audience": "me", "rule.alert_type": "scheduled"}}
+{"text": "alert me when Maggi stock goes below 20", "expected": {"is_alert": true, "domain": "inventory", "audience": "me", "rule.alert_type": "threshold"}}
+{"text": "send me the sales report every day at 10 PM", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "scheduled"}}
+{"text": "warn me if sales are slipping", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "advisory"}}
+{"text": "tell me when daily sales drop below 5000", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "threshold"}}
+{"text": "notify my team when rice stock is below 10 kg", "expected": {"is_alert": true, "domain": "inventory", "audience": "everyone", "rule.alert_type": "threshold"}}
+{"text": "alert everyone if sugar goes under 5 kg", "expected": {"is_alert": true, "domain": "inventory", "audience": "everyone", "rule.alert_type": "threshold"}}
+{"text": "remind me tomorrow at 9 am to pay rent", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "scheduled"}}
+{"text": "every monday at 8 am remind me about the dairy payment", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "scheduled"}}
+{"text": "let me know if sales spike unusually", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "advisory"}}
+{"text": "tell me if anything weird happens with sales", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "advisory"}}
+{"text": "notify me when collections go above 20000 today", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "threshold"}}
+{"text": "remind the whole team every friday at 5 pm to count stock", "expected": {"is_alert": true, "domain": "inventory", "audience": "everyone", "rule.alert_type": "scheduled"}}
+{"text": "remind me to call my mother at 7 pm", "expected": {"is_alert": true, "domain": "general", "audience": "me", "rule.alert_type": "scheduled"}}
+{"text": "send everyone the weekly sales summary on sunday at 9 pm", "expected": {"is_alert": true, "domain": "finance", "audience": "everyone", "rule.alert_type": "scheduled"}}
+{"text": "warn me if stock of oil keeps dropping", "expected": {"is_alert": true, "domain": "inventory", "audience": "me", "rule.alert_type": "advisory"}}
+{"text": "alert me when cash in hand is more than 50000", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "threshold"}}
+{"text": "remind me on the 1st of every month at 10 am to pay GST", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "scheduled"}}
+{"text": "tell me if failed payments go above 5", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "threshold"}}
+{"text": "warn the team if expenses are increasing", "expected": {"is_alert": true, "domain": "finance", "audience": "everyone", "rule.alert_type": "advisory"}}
+{"text": "how much did I sell today?", "expected": {"is_alert": false}}
+{"text": "what is my balance", "expected": {"is_alert": false}}
+{"text": "add Ravi to the stock team", "expected": {"is_alert": false}}
+{"text": "hello", "expected": {"is_alert": false}}
+{"text": "list my team", "expected": {"is_alert": false}}
+{"text": "Maggi 20 ku keela pona sollu", "expected": {"is_alert": true, "domain": "inventory", "audience": "me", "rule.alert_type": "threshold"}}
+{"text": "dhinamum rathiri 10 manikku sales report anuppu", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "scheduled"}}
+{"text": "naalai kaalai 9 manikku rent kattanum nu remind pannu", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "scheduled"}}
+{"text": "sales kammi aana sollu", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "advisory"}}
+{"text": "sugar stock 5 kg ku keela pona ellarukkum sollu", "expected": {"is_alert": true, "domain": "inventory", "audience": "everyone", "rule.alert_type": "threshold"}}
+{"text": "every sunday evening 6 mani ku stock count remind pannu", "expected": {"is_alert": true, "domain": "inventory", "audience": "me", "rule.alert_type": "scheduled"}}
+{"text": "innaiku sales 10000 thaandina sollu", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "threshold"}}
+{"text": "amma ku 7 mani ku phone pannanum, remind pannu", "expected": {"is_alert": true, "domain": "general", "audience": "me", "rule.alert_type": "scheduled"}}
+{"text": "innaiku evlo sales?", "expected": {"is_alert": false}}
+{"text": "vanakkam", "expected": {"is_alert": false}}
+{"text": "remind me in 2 hours to check the oven", "expected": {"is_alert": true, "domain": "general", "audience": "me", "rule.alert_type": "scheduled"}}
+{"text": "alert me if milk stock goes below 10 packets", "expected": {"is_alert": true, "domain": "inventory", "audience": "me", "rule.alert_type": "threshold"}}
+{"text": "remind all staff at 9 am tomorrow about the stock audit", "expected": {"is_alert": true, "domain": "inventory", "audience": "everyone", "rule.alert_type": "scheduled"}}
+{"text": "notify me if any single payment is above 10000", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "threshold"}}
+{"text": "let me know every week if purchases are going up", "expected": {"is_alert": true, "domain": "finance", "audience": "me", "rule.alert_type": "advisory"}}

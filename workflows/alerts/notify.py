@@ -9,9 +9,10 @@ STOP applies to the alert the user was most recently notified about:
   - personal alert, or the user created it  -> alert deactivated (nobody gets it any more)
   - shared alert created by someone else    -> only this user is unsubscribed
 
-Try it by hand (run from the repo root):
-    python -m workflows.alerts.notify <alert_id> "Rice stock is down to 15 kg"
-    python -m workflows.alerts.notify --latest <phone> "Rice stock is down to 15 kg"
+Try it by hand (run from the repo root); without text, the alert's own words (source_text) are sent:
+    python -m workflows.alerts.notify --id <alert_id> ["Rice stock is down to 15 kg"]
+    python -m workflows.alerts.notify --latest <phone> ["..."]   # the latest alert this person created
+It prints which alert the text went to, so a mismatch is visible. Normally workers/alert_runner.py fires alerts.
 """
 from __future__ import annotations
 
@@ -118,17 +119,34 @@ def _latest_alert_for(phone: str) -> Optional[str]:
     return row["alert_id"] if row else None
 
 
+def _source_text(alert_id: str) -> Optional[str]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT source_text FROM alerts WHERE alert_id = %s", (alert_id,)).fetchone()
+    return row["source_text"] if row else None
+
+
 def main(argv: list[str]) -> None:
+    """--id <alert_id> [text] | --latest <phone> [text] | <alert_id> [text]. No text: the alert's own words."""
     if len(argv) >= 2 and argv[0] == "--latest":
         alert_id = _latest_alert_for(argv[1])
         if alert_id is None:
             sys.exit(f"No active alert created by {argv[1]}")
-        argv = [alert_id, *argv[2:]]
-    if not argv:
+        argv = argv[2:]
+    elif len(argv) >= 2 and argv[0] == "--id":
+        alert_id, argv = argv[1], argv[2:]
+    elif argv and not argv[0].startswith("--"):
+        alert_id, argv = argv[0], argv[1:]
+    else:
         sys.exit(__doc__)
-    alert_id, text = argv[0], " ".join(argv[1:]) or "Your alert condition was met."
+
+    source = _source_text(alert_id)
+    if source is None:
+        sys.exit(f"No alert {alert_id}")
+    text = " ".join(argv) or source
+    # Show which alert this went to, so a mismatch (text meant for another alert) is visible.
+    print(f'Alert {alert_id} ("{source}")')
     n = fire_alert(alert_id, text)
-    print(f"Alert {alert_id}: sent to {n} recipient(s).")
+    print(f"  sent to {n} recipient(s): {text}")
 
 
 if __name__ == "__main__":

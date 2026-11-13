@@ -32,6 +32,22 @@ def test_loader_reads_memberships_from_postgres():
     assert {m.business_id for m in p.memberships} == {"biz_sharma", "biz_megamart"}
 
 
+def test_chosen_business_is_loaded_and_used():
+    assert not authorize(TWO_BUSINESS_USER, Permission.FINANCE_VIEW)  # two businesses, none chosen
+    try:
+        with get_conn() as conn:
+            conn.execute("UPDATE users SET active_business_id = 'biz_megamart' WHERE phone = %s",
+                         (TWO_BUSINESS_USER,))
+        invalidate_user(TWO_BUSINESS_USER)
+        assert get_principal(TWO_BUSINESS_USER).active_business_id == "biz_megamart"
+        d = authorize(TWO_BUSINESS_USER, Permission.FINANCE_VIEW)
+        assert d.allowed and d.business_id == "biz_megamart"
+    finally:
+        with get_conn() as conn:
+            conn.execute("UPDATE users SET active_business_id = NULL WHERE phone = %s", (TWO_BUSINESS_USER,))
+        invalidate_user(TWO_BUSINESS_USER)
+
+
 def test_cache_miss_then_hit():
     invalidate_user(MEGA_INV_MANAGER)
     assert not _cached(MEGA_INV_MANAGER)

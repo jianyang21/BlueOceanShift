@@ -3,9 +3,11 @@ The RBAC gate. Every workflow calls authorize() before doing anything.
 
 Rules (v1):
   * Unknown / deactivated / expired users are denied.
+  * What each role may do at all is ROLE_PERMISSIONS (rbac/permissions.py); e.g. staff can't FINANCE_WRITE.
   * Owner         -> every domain in their business. "everyone" = whole business.
   * Dept manager  -> only their department's domain. "everyone" = their department.
   * Staff         -> only their department's domain. "everyone" is narrowed to personal (with a note).
+  * department_id given (acting on one department, e.g. adding staff to it): managers/staff must be in it.
   * General-domain alerts (not finance/inventory): any member may create a personal one;
     only owners may send them to everyone.
   * Every decision is written to audit_log.
@@ -27,11 +29,18 @@ _ACTION_TEXT = {
     Permission.FINANCE_WRITE: "make finance entries",
     Permission.INVENTORY_VIEW: "view inventory data",
     Permission.INVENTORY_WRITE: "make inventory changes",
+    Permission.MEMBERS_MANAGE: "manage staff",
+    Permission.MANAGERS_MANAGE: "add, remove or change managers",
 }
 
 
 def _action_text(perm: Permission, domain: Domain) -> str:
     return _ACTION_TEXT.get(perm) or f"create {domain.value} alerts"
+
+
+def _only_who(perm: Permission) -> str:
+    """'managers and owners' or 'the owner': who holds a permission this person's role lacks."""
+    return "managers and owners" if perm in ROLE_PERMISSIONS[Role.DEPT_MANAGER] else "the owner"
 
 
 def authorize(
@@ -41,13 +50,16 @@ def authorize(
     domain: Domain | str | None = None,
     audience: Audience | str = Audience.ME,
     business_id: Optional[str] = None,
+    department_id: Optional[str] = None,
 ) -> Decision:
     """
     Check whether `phone` may perform `permission`.
 
-    domain      - required for permissions that don't imply one (ALERTS_CREATE).
-    audience    - what the user asked for (ME / EVERYONE). The granted scope is in Decision.scope.
-    business_id - only needed when a user belongs to more than one business.
+    domain        - required for permissions that don't imply one (ALERTS_CREATE, MEMBERS_MANAGE).
+    audience      - what the user asked for (ME / EVERYONE). The granted scope is in Decision.scope.
+    business_id   - only needed when a user belongs to more than one business.
+    department_id - the department being acted on (e.g. adding staff to it). Managers and staff must
+                    belong to that department itself, not just to one in the same domain.
     """
     perm = Permission(permission)
     dom = perm.domain or (Domain(domain) if domain else None)
@@ -57,7 +69,7 @@ def authorize(
     phone = normalize_phone(phone)
 
     principal = get_principal(phone)
-    decision = _decide(principal, perm, dom, aud, business_id)
+    decision = _decide(principal, perm, dom, aud, business_id, department_id)
     _audit(phone, decision, aud)
     return decision
 
@@ -70,7 +82,8 @@ def _deny(perm: Permission, reason: str, principal: Optional[Principal] = None, 
 
 
 def _decide(
-    principal: Optional[Principal], perm: Permission, dom: Domain, aud: Audience, business_id: Optional[str]
+    principal: Optional[Principal], perm: Permission, dom: Domain, aud: Audience, business_id: Optional[str],
+    target_department_id: Optional[str] = None,
 ) -> Decision:
     if principal is None:
         return _deny(perm, "This number isn't registered. Please ask your store owner to add you.", domain=dom)
@@ -81,12 +94,11 @@ def _decide(
     if not mems:
         return _deny(perm, "You don't have an active role in any business right now.", principal, domain=dom)
 
-    businesses = {m.business_id: m.business_name for m in mems}
-    if len(businesses) > 1:
-        names = ", ".join(sorted(businesses.values()))
-        return _deny(perm, f"You're registered with more than one business ({names}). Please say which one.",
-                     principal, domain=dom)
-    biz = next(iter(businesses))
+    # More than one business: use the one asked for, else the one they chose ("switch to ...").
+    biz = principal.acting_business_id(business_id)
+    if biz is None:
+        return _deny(perm, principal.choose_business_prompt(), principal, domain=dom)
+    mems = [m for m in mems if m.business_id == biz]
     base = dict(permission=perm.value, user_id=principal.user_id, business_id=biz, domain=dom)
 
     # Owner: everything in the business.
@@ -98,16 +110,26 @@ def _decide(
     if dom is Domain.GENERAL:
         role = Role.DEPT_MANAGER if any(m.role is Role.DEPT_MANAGER for m in mems) else Role.STAFF
         if perm not in ROLE_PERMISSIONS[role]:
-            return _deny(perm, f"You can't {_action_text(perm, dom)}.", principal, business_id=biz, domain=dom)
+            return _deny(perm, f"Only {_only_who(perm)} can {_action_text(perm, dom)}.",
+                         principal, business_id=biz, domain=dom)
         note = ("(Only the owner can set general alerts for everyone.)"
                 if aud is Audience.EVERYONE else None)
         return Decision(allowed=True, reason="Allowed.", role=role, scope=Scope.PERSONAL, note=note, **base)
 
-    # Managers / staff: must belong to a department in this domain.
-    matching: list[Membership] = [m for m in mems if m.domain is dom and perm in ROLE_PERMISSIONS[m.role]]
-    if not matching:
+    # Managers / staff: must belong to a department in this domain, in a role that has the permission.
+    in_domain = [m for m in mems if m.domain is dom]
+    if not in_domain:
         return _deny(perm, f"You don't work in {dom.value}, so you can't {_action_text(perm, dom)}.",
                      principal, business_id=biz, domain=dom)
+    matching: list[Membership] = [m for m in in_domain if perm in ROLE_PERMISSIONS[m.role]]
+    if not matching:
+        return _deny(perm, f"Only {_only_who(perm)} can {_action_text(perm, dom)}.",
+                     principal, business_id=biz, domain=dom)
+    if target_department_id is not None:
+        matching = [m for m in matching if m.department_id == target_department_id]
+        if not matching:
+            return _deny(perm, f"You can only {_action_text(perm, dom)} in your own department.",
+                         principal, business_id=biz, domain=dom)
 
     managed = [m for m in matching if m.role is Role.DEPT_MANAGER]
     role = Role.DEPT_MANAGER if managed else Role.STAFF

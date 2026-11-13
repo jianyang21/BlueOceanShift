@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 CACHE_TTL_SECONDS = int(os.getenv("RBAC_CACHE_TTL", "600"))
-KEY_PREFIX = "rbac:v1:user:"  # bump v1 if the cached JSON shape changes
+KEY_PREFIX = "rbac:v2:user:"  # bump the version if the cached JSON shape changes (v2: active_business_id)
 
 _redis: Optional[redis.Redis] = None
 
@@ -53,7 +53,7 @@ def _key(phone: str) -> str:
 # --------------------------------------------------------------------------- #
 # Postgres (source of truth)
 # --------------------------------------------------------------------------- #
-_USER_SQL = "SELECT user_id, phone, name, is_active FROM users WHERE phone = %s"
+_USER_SQL = "SELECT user_id, phone, name, is_active, active_business_id FROM users WHERE phone = %s"
 
 _MEMBERSHIPS_SQL = """
 SELECT m.business_id, b.name AS business_name, m.role,

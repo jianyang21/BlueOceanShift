@@ -1,0 +1,40 @@
+{"text": "how much did I sell today?", "expected": {"metric": ["sales", "collections"], "period": "today"}}
+{"text": "today's sales", "expected": {"metric": ["sales", "collections"], "period": "today"}}
+{"text": "how much came in today?", "expected": {"metric": ["sales", "collections"], "period": "today"}}
+{"text": "how much did I collect yesterday", "expected": {"metric": ["sales", "collections"], "period": "yesterday"}}
+{"text": "sales this week", "expected": {"metric": ["sales", "collections"], "period": "this_week"}}
+{"text": "what were my sales last week?", "expected": {"metric": ["sales", "collections"], "period": "last_week"}}
+{"text": "total sales this month", "expected": {"metric": ["sales", "collections"], "period": "this_month"}}
+{"text": "how much did we sell last month?", "expected": {"metric": ["sales", "collections"], "period": "last_month"}}
+{"text": "this week vs last week", "expected": {"metric": "compare", "period": "this_week", "compare_to": "previous_period"}}
+{"text": "compare today with yesterday", "expected": {"metric": "compare", "period": "today", "compare_to": "previous_period"}}
+{"text": "is today better than last Friday?", "expected": {"metric": "compare", "period": "today", "compare_to": "same_day_last_week"}}
+{"text": "how are sales this month compared to last month", "expected": {"metric": "compare", "period": "this_month", "compare_to": "previous_period"}}
+{"text": "any failed payments today?", "expected": {"metric": "failed_payments", "period": "today"}}
+{"text": "how many UPI payments failed yesterday", "expected": {"metric": "failed_payments", "period": "yesterday"}}
+{"text": "failed transactions this week", "expected": {"metric": "failed_payments", "period": "this_week"}}
+{"text": "who are my top customers this month", "expected": {"metric": "top_customers", "period": "this_month"}}
+{"text": "best customers last month", "expected": {"metric": "top_customers", "period": "last_month"}}
+{"text": "who paid me the most this week?", "expected": {"metric": "top_customers", "period": "this_week"}}
+{"text": "how much balance do I have?", "expected": {"metric": "balance"}}
+{"text": "what's my balance", "expected": {"metric": "balance"}}
+{"text": "how much money do I have in the bank?", "expected": {"metric": "balance"}}
+{"text": "has yesterday's money reached my bank?", "expected": {"metric": "settlement"}}
+{"text": "settlement status", "expected": {"metric": "settlement"}}
+{"text": "how much was settled to my account today", "expected": {"metric": "settlement"}}
+{"text": "sales on 1st November", "expected": {"metric": ["sales", "collections"], "period": "custom", "start": "2026-11-01", "end": "2026-11-01"}}
+{"text": "sales from 1 to 7 November", "expected": {"metric": ["sales", "collections"], "period": "custom", "start": "2026-11-01", "end": "2026-11-07"}}
+{"text": "how much did I make between Nov 3 and Nov 5", "expected": {"metric": ["sales", "collections"], "period": "custom", "start": "2026-11-03", "end": "2026-11-05"}}
+{"text": "UPI collections so far today", "expected": {"metric": ["sales", "collections"], "period": "today"}}
+{"text": "innaiku sales evlo?", "expected": {"metric": ["sales", "collections"], "period": "today"}}
+{"text": "nethu evlo vandhuchu?", "expected": {"metric": ["sales", "collections"], "period": "yesterday"}}
+{"text": "indha vaaram sales evlo", "expected": {"metric": ["sales", "collections"], "period": "this_week"}}
+{"text": "pona vaaram evlo vandhuchu", "expected": {"metric": ["sales", "collections"], "period": "last_week"}}
+{"text": "indha maasam total evlo", "expected": {"metric": ["sales", "collections"], "period": "this_month"}}
+{"text": "pona maasam vs indha maasam", "expected": {"metric": "compare", "period": "this_month", "compare_to": "previous_period"}}
+{"text": "innaiku vs nethu sales", "expected": {"metric": "compare", "period": "today", "compare_to": "previous_period"}}
+{"text": "balance evlo irukku?", "expected": {"metric": "balance"}}
+{"text": "evalo galla la vandhruku?", "expected": {"metric": ["sales", "collections"], "period": "today"}}
+{"text": "innaiku ethana payment fail aachu?", "expected": {"metric": "failed_payments", "period": "today"}}
+{"text": "indha maasam top customers yaaru?", "expected": {"metric": "top_customers", "period": "this_month"}}
+{"text": "இன்னைக்கு விற்பனை எவ்வளவு?", "expected": {"metric": ["sales", "collections"], "period": "today"}}

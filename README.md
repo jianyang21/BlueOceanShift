@@ -8,10 +8,14 @@ orchestrator/      message → workflow classifier
 workflows/
   alerts/          threshold / scheduled / advisory alerts   python -m workflows.alerts --as <phone> "<text>"
                    threshold alerts fire via Debezium -> Kafka   python -m workflows.alerts.cdc
-  finance/         (to do)
+  finance/         money questions from UPI data        python -m workflows.finance --as <phone> "<text>"
   inventory/       (to do)
+  team/            add / remove / list staff, choose a business   python -m workflows.team --as <phone> "<text>"
 rbac/              shared permission gate - every workflow calls rbac.authorize() first
 db/                connection.py, schema.sql, seed.py        python -m db.seed
+data/synthetic/    synthetic Paytm UPI history + live replay  python -m data.synthetic.generate --reset
+workers/           alert_runner: fires saved alerts           python -m workers.alert_runner
+evals/             LLM eval sets + runner                     python -m evals.run finance|alerts|classifier
 tests/             pytest
 ```
 
@@ -30,6 +34,28 @@ and change the port in `DATABASE_URL` to `5433`, then run `docker compose up -d 
 
 Schema changed? `docker compose down -v && docker compose up -d --wait && python -m db.seed` (wipes local data).
 
+### Demo data (synthetic Paytm UPI payments)
+
+```bash
+python -m data.synthetic.generate --reset          # a year for every seeded business, in about 30 s
+python -m data.synthetic.live --business biz_sharma --every 5 --trend down   # one payment every 5 s
+```
+
+Same seed and same day give the same rows. The planted demo scenarios (a slow day, a regular who stopped
+coming, a dairy-payment shortfall, a vendor near the GST threshold, Megamart sales slipping) and the SQL to
+check each are in `data/synthetic/SCENARIOS.md`.
+
+### Alerts that fire
+
+```bash
+python -m workers.alert_runner            # one tick a minute; --once for a single tick, --business <id> for one shop
+python -m workflows.alerts.notify --latest <phone>    # fire a person's latest alert by hand, with its own words
+```
+
+Scheduled alerts fire at their time; "above X" thresholds fire as soon as today's total crosses X (once a day);
+"below X" thresholds are checked at `ALERT_EOD_TIME`; trend and anomaly advisories run at `ADVISORY_TIME`.
+Inventory thresholds wait for `workflows.inventory.metric_value()`.
+
 ### Environment variables
 
 All of them are in `.env.example`. Secrets are blank there; everything else has a working default.
@@ -47,12 +73,12 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `VONAGE_API_SECRET` | sending replies | Vonage API secret |
 | `VONAGE_FROM_NUMBER` | optional | Sender number, digits only (default: the sandbox number) |
 | `VONAGE_MESSAGES_URL` | optional | Messages API endpoint (default: sandbox; production is `https://api.nexmo.com/v1/messages`) |
-| `VONAGE_SIGNATURE_SECRET` | from Phase 1 | Secret for verifying Vonage's signed webhooks |
-| `WEBHOOK_TOKEN` | from Phase 1 | Fallback shared secret, sent as `?token=` on the webhook URL |
-| `APP_ENV` | from Phase 1 | `dev` or `prod`; only `dev` accepts unsigned webhooks |
+| `VONAGE_SIGNATURE_SECRET` | webhook auth | Signature secret (Vonage Dashboard → Settings); webhooks must carry a valid signed JWT |
+| `WEBHOOK_TOKEN` | webhook auth | Used only if there's no signature secret: webhook URLs must end in `?token=<this>` |
+| `APP_ENV` | webhook auth | `dev` or `prod`; with no secret set, only `dev` accepts webhooks (unauthenticated) |
 | `ALERT_TZ` | optional | Timezone for alert times (default `Asia/Kolkata`) |
-| `ALERT_EOD_TIME` | from Phase 5 | When "drops below" daily thresholds are checked (default `21:30`) |
-| `ADVISORY_TIME` | from Phase 5 | When nightly advisory alerts run (default `22:00`) |
+| `ALERT_EOD_TIME` | alert runner | When "drops below" daily thresholds are checked (default `21:30`) |
+| `ADVISORY_TIME` | alert runner | When nightly advisory alerts run (default `22:00`) |
 | `DEV_USERS_FILE` | optional | JSON file of extra dev users loaded by `db.seed` (default `db/dev_users.local.json`) |
 | `GEMINI_API_KEY` | bill photos | Gemini key for reading bill photos (inventory workflow) |
 | `GEMINI_MODEL` | optional | Gemini model (default `gemini-3.5-flash-lite`) |
@@ -67,6 +93,22 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `KAFKA_METADATA_REFRESH_MS` | optional | How fast the consumer picks up new topics (default 10000) |
 | `ALERT_MAX_EVENT_AGE_S` | optional | Older changes skip built-in stock warnings (default 1800) |
 | `REMINDER_CHECK_S` | optional | How often "still below" reminders are checked (default 900) |
+
+### Webhook security
+
+`python -m whatsapp.server` prints its mode at startup. Every `/webhooks/*` request is checked
+(`whatsapp/security.py`) and gets a 401 if it fails:
+
+| Mode | When | What a webhook needs |
+| --- | --- | --- |
+| `jwt` | `VONAGE_SIGNATURE_SECRET` is set | Vonage's signed JWT (`Authorization: Bearer …`): matching `VONAGE_API_KEY`, under 5 minutes old, `payload_hash` matching the body |
+| `token` | else `WEBHOOK_TOKEN` is set | `?token=<WEBHOOK_TOKEN>` at the end of the inbound and status URLs in the Vonage dashboard |
+| `open` | else `APP_ENV=dev` | Nothing. Local testing only; the server prints a warning |
+| `closed` | otherwise | Everything is rejected |
+
+The first webhook after startup logs whether it arrived signed. Use that to choose `jwt` (signed) or
+`token` (unsigned, e.g. if the sandbox doesn't sign). The server also skips Vonage retries
+(same `message_uuid`) and rate-limits to 10 messages a minute per phone and 100 a minute overall.
 
 ### Testing with your own WhatsApp number
 
@@ -100,3 +142,28 @@ pull request. It fails, rather than skipping, if Postgres or Redis doesn't come 
 See `rbac/__init__.py` for usage. Roles: `owner` (whole business), `dept_manager` and `staff`
 (only their department's domain). Postgres is the source of truth; Redis caches each user's roles —
 call `rbac.invalidate_user(phone)` after changing `users` / `memberships`.
+
+What each role may do is `ROLE_PERMISSIONS` in `rbac/permissions.py`:
+
+| Permission | Owner | Dept manager | Staff |
+| --- | --- | --- | --- |
+| `FINANCE_VIEW`, `INVENTORY_VIEW`, `INVENTORY_WRITE`, `ALERTS_CREATE` | ✓ | ✓ (their department's domain) | ✓ (their department's domain) |
+| `FINANCE_WRITE` | ✓ | ✓ (their department's domain) | ✗ |
+| `MEMBERS_MANAGE`: add, remove or list staff | ✓ | ✓ (only departments they manage) | ✗ |
+| `MANAGERS_MANAGE`: anything involving a manager | ✓ | ✗ | ✗ |
+
+## Team commands on WhatsApp
+
+Checked before the classifier (`workflows/team/`). Every change is confirmed first and written to `audit_log`:
+
+```text
+add Ravi 98000 00201 to Stock as staff      -> "Add Ravi (+91 98000 00201) to Stock as staff? Reply YES to confirm."
+make Meena manager of Accounts               (owners only: managers can't create managers)
+remove Ravi            Ravi-a remove pannu   (Tanglish works too)
+list my team                                 (names and roles; managers see their own departments)
+switch to megamart                           (people in more than one business; or reply 1 / 2 to the list)
+```
+
+YES (or ok / aama / sari) applies the change, NO cancels it, and any other message drops it. Changes wait at
+most 10 minutes. Owners are only set up through `db/seed.py`. A new person gets a welcome message, but the Vonage
+sandbox only delivers it if their number has joined the sandbox.

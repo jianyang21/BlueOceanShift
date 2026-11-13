@@ -1,0 +1,60 @@
+{"text": "how much did I sell today?", "expected": {"category": "Financial-workflow"}}
+{"text": "what's my balance", "expected": {"category": "Financial-workflow"}}
+{"text": "innaiku sales evlo?", "expected": {"category": "Financial-workflow"}}
+{"text": "this week vs last week", "expected": {"category": "Financial-workflow"}}
+{"text": "any failed payments yesterday?", "expected": {"category": "Financial-workflow"}}
+{"text": "who are my top customers", "expected": {"category": "Financial-workflow"}}
+{"text": "has yesterday's money been settled?", "expected": {"category": "Financial-workflow"}}
+{"text": "I need to pay the supplier 5000", "expected": {"category": "Financial-workflow"}}
+{"text": "show me this month's expenses", "expected": {"category": "Financial-workflow"}}
+{"text": "nethu evlo vandhuchu?", "expected": {"category": "Financial-workflow"}}
+{"text": "how much GST do I owe?", "expected": {"category": "Financial-workflow"}}
+{"text": "send the invoice for order 112", "expected": {"category": "Financial-workflow"}}
+{"text": "record a payment of 2000 from Ravi", "expected": {"category": "Financial-workflow"}}
+{"text": "how much did I spend on rent this year", "expected": {"category": "Financial-workflow"}}
+{"text": "evalo galla la vandhruku?", "expected": {"category": "Financial-workflow"}}
+{"text": "how many packets of Maggi are left?", "expected": {"category": "Inventory-workflow"}}
+{"text": "sugar stock evlo irukku?", "expected": {"category": "Inventory-workflow"}}
+{"text": "add 50 kg rice to stock", "expected": {"category": "Inventory-workflow"}}
+{"text": "which items are running low?", "expected": {"category": "Inventory-workflow"}}
+{"text": "the Aavin milk delivery just arrived, 40 packets", "expected": {"category": "Inventory-workflow"}}
+{"text": "update toor dal stock to 25 kg", "expected": {"category": "Inventory-workflow"}}
+{"text": "stock la enna enna kammiya irukku?", "expected": {"category": "Inventory-workflow"}}
+{"text": "move 10 cartons of oil to shelf B", "expected": {"category": "Inventory-workflow"}}
+{"text": "when is the next consignment of biscuits arriving?", "expected": {"category": "Inventory-workflow"}}
+{"text": "how many cartons of Surf are in the warehouse?", "expected": {"category": "Inventory-workflow"}}
+{"text": "record 3 damaged packets of bread", "expected": {"category": "Inventory-workflow"}}
+{"text": "is there any atta left?", "expected": {"category": "Inventory-workflow"}}
+{"text": "the shipment from HUL came in today", "expected": {"category": "Inventory-workflow"}}
+{"text": "count of soap bars in stock", "expected": {"category": "Inventory-workflow"}}
+{"text": "paal packet ethana irukku?", "expected": {"category": "Inventory-workflow"}}
+{"text": "remind me at 6 pm today to call the supplier", "expected": {"category": "Alerts-workflow"}}
+{"text": "alert me when Maggi stock goes below 20", "expected": {"category": "Alerts-workflow"}}
+{"text": "send me the sales report every day at 10 PM", "expected": {"category": "Alerts-workflow"}}
+{"text": "warn me if sales are slipping", "expected": {"category": "Alerts-workflow"}}
+{"text": "tell me when daily sales drop below 5000", "expected": {"category": "Alerts-workflow"}}
+{"text": "notify my team when rice stock is below 10 kg", "expected": {"category": "Alerts-workflow"}}
+{"text": "alert everyone if sugar goes under 5 kg", "expected": {"category": "Alerts-workflow"}}
+{"text": "remind me tomorrow at 9 am to pay rent", "expected": {"category": "Alerts-workflow"}}
+{"text": "every monday at 8 am remind me about the dairy payment", "expected": {"category": "Alerts-workflow"}}
+{"text": "let me know if sales spike unusually", "expected": {"category": "Alerts-workflow"}}
+{"text": "tell me if anything weird happens with sales", "expected": {"category": "Alerts-workflow"}}
+{"text": "notify me when collections go above 20000 today", "expected": {"category": "Alerts-workflow"}}
+{"text": "remind the whole team every friday at 5 pm to count stock", "expected": {"category": "Alerts-workflow"}}
+{"text": "remind me to call my mother at 7 pm", "expected": {"category": "Alerts-workflow"}}
+{"text": "send everyone the weekly sales summary on sunday at 9 pm", "expected": {"category": "Alerts-workflow"}}
+{"text": "hi", "expected": {"category": "Fallback"}}
+{"text": "what can you do?", "expected": {"category": "Fallback"}}
+{"text": "thank you", "expected": {"category": "Fallback"}}
+{"text": "vanakkam", "expected": {"category": "Fallback"}}
+{"text": "who won the cricket match?", "expected": {"category": "Fallback"}}
+{"text": "ok", "expected": {"category": "Fallback"}}
+{"text": "good morning", "expected": {"category": "Fallback"}}
+{"text": "tell me a joke", "expected": {"category": "Fallback"}}
+{"text": "what's the weather today?", "expected": {"category": "Fallback"}}
+{"text": "who is the prime minister?", "expected": {"category": "Fallback"}}
+{"text": "help", "expected": {"category": "Fallback"}}
+{"text": "can you speak Tamil?", "expected": {"category": "Fallback"}}
+{"text": "bye", "expected": {"category": "Fallback"}}
+{"text": "how are you?", "expected": {"category": "Fallback"}}
+{"text": "nandri", "expected": {"category": "Fallback"}}

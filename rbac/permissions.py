@@ -21,6 +21,9 @@ class Permission(str, Enum):
     INVENTORY_WRITE = "inventory.write"
     # Alerts workflow (domain is passed separately, since an alert can be about any domain)
     ALERTS_CREATE = "alerts.create"
+    # Team workflow (domain = the department's domain, plus department_id=; GENERAL for "list my team")
+    MEMBERS_MANAGE = "members.manage"            # add / remove / list staff
+    MANAGERS_MANAGE = "members.manage_managers"  # add / remove / change a dept manager
 
     @property
     def domain(self) -> Domain | None:
@@ -36,8 +39,13 @@ _ALL = frozenset(Permission)
 # only inside the domain of a department they belong to.
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.OWNER: _ALL,
-    Role.DEPT_MANAGER: _ALL,
-    Role.STAFF: _ALL,
+    Role.DEPT_MANAGER: _ALL - {Permission.MANAGERS_MANAGE},  # they manage staff, not other managers
+    Role.STAFF: frozenset({
+        Permission.FINANCE_VIEW,
+        Permission.INVENTORY_VIEW,
+        Permission.INVENTORY_WRITE,   # e.g. a stock clerk entering a delivery
+        Permission.ALERTS_CREATE,
+    }),
 }
 
 # Widest audience each role may target when they ask for "everyone".

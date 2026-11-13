@@ -29,9 +29,67 @@ INV_STAFF = person(m(Role.STAFF, D.INVENTORY, "inv"))
 FIN_STAFF = person(m(Role.STAFF, D.FINANCE, "fin"))
 
 
-def decide(principal, perm, domain=None, audience=A.ME, business_id=None):
+def decide(principal, perm, domain=None, audience=A.ME, business_id=None, department_id=None):
     dom = P(perm).domain or domain
-    return _decide(principal, P(perm), dom, audience, business_id)
+    return _decide(principal, P(perm), dom, audience, business_id, department_id)
+
+
+# ---- the permission matrix (rbac/permissions.py) ------------------------------ #
+# Each role acts inside a department of the permission's own domain (finance for the
+# permissions that take an explicit domain), so only the role decides the outcome.
+MATRIX = [  # permission, owner, dept manager, staff
+    (P.FINANCE_VIEW, True, True, True),
+    (P.FINANCE_WRITE, True, True, False),
+    (P.INVENTORY_VIEW, True, True, True),
+    (P.INVENTORY_WRITE, True, True, True),
+    (P.ALERTS_CREATE, True, True, True),
+    (P.MEMBERS_MANAGE, True, True, False),
+    (P.MANAGERS_MANAGE, True, False, False),
+]
+
+
+def test_matrix_lists_every_permission():
+    assert {row[0] for row in MATRIX} == set(P)
+
+
+@pytest.mark.parametrize("perm, owner, manager, staff", MATRIX)
+def test_permission_matrix(perm, owner, manager, staff):
+    dom = perm.domain or D.FINANCE
+    for who, expected in [(OWNER, owner), (person(m(Role.DEPT_MANAGER, dom, "dep")), manager),
+                          (person(m(Role.STAFF, dom, "dep")), staff)]:
+        assert decide(who, perm, dom).allowed is expected, (perm, who.memberships[0].role)
+
+
+def test_missing_permission_says_who_has_it():
+    assert "Only managers and owners can make finance entries" in decide(FIN_STAFF, P.FINANCE_WRITE).reason
+    fin_manager = person(m(Role.DEPT_MANAGER, D.FINANCE, "fin"))
+    assert "Only the owner can" in decide(fin_manager, P.MANAGERS_MANAGE, D.FINANCE).reason
+    assert "Only managers and owners" in decide(INV_STAFF, P.MEMBERS_MANAGE, D.GENERAL).reason
+
+
+# ---- acting on one department (department_id=) ------------------------------- #
+def test_manager_acts_only_on_their_own_department():
+    who = person(m(Role.DEPT_MANAGER, D.INVENTORY, "inv1"))
+    assert decide(who, P.MEMBERS_MANAGE, D.INVENTORY, department_id="inv1").allowed
+    d = decide(who, P.MEMBERS_MANAGE, D.INVENTORY, department_id="inv2")
+    assert not d.allowed and "your own department" in d.reason
+
+
+def test_staff_role_in_one_department_doesnt_count_for_managing():
+    # manager of inv1, only staff in inv2: can manage inv1, not inv2
+    who = person(m(Role.DEPT_MANAGER, D.INVENTORY, "inv1"), m(Role.STAFF, D.INVENTORY, "inv2"))
+    assert decide(who, P.MEMBERS_MANAGE, D.INVENTORY, department_id="inv1").allowed
+    assert not decide(who, P.MEMBERS_MANAGE, D.INVENTORY, department_id="inv2").allowed
+
+
+def test_owner_acts_on_any_department():
+    assert decide(OWNER, P.MANAGERS_MANAGE, D.FINANCE, department_id="anything").allowed
+
+
+def test_listing_the_team_is_for_managers_and_owners():
+    assert decide(OWNER, P.MEMBERS_MANAGE, D.GENERAL).allowed
+    assert decide(INV_MANAGER, P.MEMBERS_MANAGE, D.GENERAL).allowed
+    assert not decide(INV_STAFF, P.MEMBERS_MANAGE, D.GENERAL).allowed
 
 
 # ---- alert audience by role ------------------------------------------------ #
@@ -92,7 +150,7 @@ def test_owner_has_every_domain(perm):
 def test_staff_in_two_departments_gets_both_domains():
     who = person(m(Role.STAFF, D.INVENTORY, "inv"), m(Role.STAFF, D.FINANCE, "fin"))
     assert decide(who, P.INVENTORY_WRITE).allowed
-    assert decide(who, P.FINANCE_WRITE).allowed
+    assert decide(who, P.FINANCE_VIEW).allowed  # (FINANCE_WRITE is managers and owners only)
 
 
 # ---- identity / validity ---------------------------------------------------- #
@@ -121,6 +179,36 @@ def test_two_businesses_needs_business_id():
     assert not d.allowed and "more than one business" in d.reason
     d = decide(who, P.FINANCE_VIEW, business_id="b2")
     assert d.allowed and d.business_id == "b2"
+
+
+def two_business_person(active=None, b2_until=None):
+    p = person(m(Role.STAFF, D.FINANCE, "f1", biz="b1"),
+               m(Role.STAFF, D.INVENTORY, "i2", biz="b2", valid_until=b2_until))
+    p.active_business_id = active
+    return p
+
+
+def test_numbered_prompt_is_sorted_by_name():
+    d = decide(two_business_person(), P.FINANCE_VIEW)
+    assert d.reason == "You work with more than one business. Reply 1 for B1, 2 for B2."
+
+
+def test_chosen_business_is_used():
+    d = decide(two_business_person(active="b2"), P.INVENTORY_VIEW)
+    assert d.allowed and d.business_id == "b2"
+    # only b2's memberships count: their finance role is in b1
+    assert "don't work in finance" in decide(two_business_person(active="b2"), P.FINANCE_VIEW).reason
+
+
+def test_chosen_business_that_expired_asks_again():
+    d = decide(two_business_person(active="b2", b2_until=PAST), P.FINANCE_VIEW)
+    assert d.allowed and d.business_id == "b1"  # only one current business left: no question needed
+    who = two_business_person(active="gone")
+    assert "Reply 1 for B1, 2 for B2" in decide(who, P.FINANCE_VIEW).reason
+
+
+def test_explicit_business_id_wins_over_the_choice():
+    assert decide(two_business_person(active="b2"), P.FINANCE_VIEW, business_id="b1").business_id == "b1"
 
 
 def test_alerts_permission_requires_domain():
