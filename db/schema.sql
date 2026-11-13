@@ -105,6 +105,10 @@ CREATE TABLE IF NOT EXISTS alerts (
     source_text    TEXT,                         -- original user message, for audit/debug
     visible_ppl    JSONB        NOT NULL DEFAULT '[]'::jsonb,   -- extra people named in the message (non-personal scope only)
     is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
+    -- workers/alert_runner.py: when to check/fire next (scheduled alerts, end-of-day thresholds,
+    -- nightly advisories; NULL = every tick or not set up yet), and when it last fired (cooldowns).
+    next_run_at    TIMESTAMPTZ,
+    last_fired_at  TIMESTAMPTZ,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     FOREIGN KEY (business_id, department_id)
         REFERENCES departments(business_id, department_id) ON DELETE CASCADE,
@@ -115,6 +119,10 @@ CREATE TABLE IF NOT EXISTS alerts (
 -- Scheduler / nightly advisory job: "load all active alerts of type X".
 CREATE INDEX IF NOT EXISTS idx_alerts_active_type
     ON alerts (alert_type) WHERE is_active;
+
+-- Alert runner: "which alerts are due?"
+CREATE INDEX IF NOT EXISTS idx_alerts_due
+    ON alerts (next_run_at) WHERE is_active;
 
 -- "Show me my alerts", newest first.
 CREATE INDEX IF NOT EXISTS idx_alerts_creator_created

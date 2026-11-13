@@ -87,7 +87,7 @@ def period_range(period: str, now: datetime, start: Optional[date] = None, end: 
 def previous_range(r: Range, period: str, compare_to: str) -> Range:
     """The range to compare with, cut at the same point (today so far vs yesterday up to the same time)."""
     if compare_to == "same_day_last_week":
-        shift, label = timedelta(days=7), "the same day last week"
+        shift, label = timedelta(days=7), f"last {r.start:%A}"   # "last Friday"
     elif period in ("this_month", "last_month"):
         start = _midnight(_months_back(r.start.date(), 1))
         return Range(start, start + (r.end - r.start), "the same days last month")

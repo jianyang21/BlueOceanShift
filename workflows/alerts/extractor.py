@@ -29,7 +29,8 @@ from groq import Groq
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from workflows.alerts.models import AlertExtraction
+from workflows.alerts.models import AlertExtraction, ScheduledRule
+from workflows.alerts.schedule import next_run
 from db import get_conn
 from rbac import Audience, Decision, Domain, Permission, Scope, authorize
 
@@ -128,17 +129,23 @@ def extract_alert(text: str, client: Optional[Groq] = None, tz: str = DEFAULT_TZ
 # --------------------------------------------------------------------------- #
 INSERT_SQL = """
 INSERT INTO alerts (alert_id, business_id, created_by, alert_type, domain, scope,
-                    department_id, rule, source_text, visible_ppl)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    department_id, rule, source_text, visible_ppl, next_run_at)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 """
 
 
-def save_alert(conn: psycopg.Connection, extraction: AlertExtraction, decision: Decision, source_text: str) -> str:
-    """Insert an alert the gate has already allowed. Returns the new alert_id."""
+def save_alert(conn: psycopg.Connection, extraction: AlertExtraction, decision: Decision, source_text: str,
+               now: Optional[datetime] = None) -> str:
+    """Insert an alert the gate has already allowed. Returns the new alert_id.
+    Scheduled alerts get next_run_at (run_at for "once", else the next cron time); workers/alert_runner.py
+    sets it up for the others."""
     assert extraction.rule is not None and decision.allowed
     alert_id = str(uuid.uuid4())
     # Personal alerts go only to the creator, so extra named people are dropped.
     visible = [] if decision.scope is Scope.PERSONAL else list(dict.fromkeys(extraction.visible_to))
+    rule = extraction.rule
+    next_run_at = (next_run(rule, now or datetime.now(ZoneInfo(rule.timezone)))
+                   if isinstance(rule, ScheduledRule) else None)
     with conn.cursor() as cur:
         cur.execute(
             INSERT_SQL,
@@ -153,6 +160,7 @@ def save_alert(conn: psycopg.Connection, extraction: AlertExtraction, decision: 
                 Jsonb(extraction.rule.model_dump(mode="json")),
                 source_text,
                 Jsonb(visible),
+                next_run_at,
             ),
         )
     conn.commit()

@@ -15,6 +15,7 @@ def main(argv: list[str]) -> None:
     i = argv.index("--as")
     phone = argv[i + 1]
     del argv[i: i + 2]
+    sys.stdout.reconfigure(errors="replace")  # a Windows console may not have "₹"
     print(handle(" ".join(argv) or "how much did I collect today?", phone))
 
 

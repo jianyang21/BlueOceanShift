@@ -10,6 +10,7 @@ receipts to /webhooks/status. For each request we:
 Run from the repo root:  python -m whatsapp.server
 """
 import logging
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -207,6 +208,7 @@ def status():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="replace")  # replies contain "₹", which a Windows console may not have
     print(f"Webhook auth mode: {auth_mode()}", flush=True)
     warning = startup_warning()
     if warning:

@@ -7,12 +7,14 @@ whatsapp/          Vonage webhook server            python -m whatsapp.server
 orchestrator/      message → workflow classifier
 workflows/
   alerts/          threshold / scheduled / advisory alerts   python -m workflows.alerts --as <phone> "<text>"
-  finance/         (to do)
+  finance/         money questions from UPI data        python -m workflows.finance --as <phone> "<text>"
   inventory/       (to do)
   team/            add / remove / list staff, choose a business   python -m workflows.team --as <phone> "<text>"
 rbac/              shared permission gate - every workflow calls rbac.authorize() first
 db/                connection.py, schema.sql, seed.py        python -m db.seed
 data/synthetic/    synthetic Paytm UPI history + live replay  python -m data.synthetic.generate --reset
+workers/           alert_runner: fires saved alerts           python -m workers.alert_runner
+evals/             LLM eval sets + runner                     python -m evals.run finance|alerts|classifier
 tests/             pytest
 ```
 
@@ -42,6 +44,17 @@ Same seed and same day give the same rows. The planted demo scenarios (a slow da
 coming, a dairy-payment shortfall, a vendor near the GST threshold, Megamart sales slipping) and the SQL to
 check each are in `data/synthetic/SCENARIOS.md`.
 
+### Alerts that fire
+
+```bash
+python -m workers.alert_runner            # one tick a minute; --once for a single tick, --business <id> for one shop
+python -m workflows.alerts.notify --latest <phone>    # fire a person's latest alert by hand, with its own words
+```
+
+Scheduled alerts fire at their time; "above X" thresholds fire as soon as today's total crosses X (once a day);
+"below X" thresholds are checked at `ALERT_EOD_TIME`; trend and anomaly advisories run at `ADVISORY_TIME`.
+Inventory thresholds wait for `workflows.inventory.metric_value()`.
+
 ### Environment variables
 
 All of them are in `.env.example`. Secrets are blank there; everything else has a working default.
@@ -63,8 +76,8 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `WEBHOOK_TOKEN` | webhook auth | Used only if there's no signature secret: webhook URLs must end in `?token=<this>` |
 | `APP_ENV` | webhook auth | `dev` or `prod`; with no secret set, only `dev` accepts webhooks (unauthenticated) |
 | `ALERT_TZ` | optional | Timezone for alert times (default `Asia/Kolkata`) |
-| `ALERT_EOD_TIME` | from Phase 5 | When "drops below" daily thresholds are checked (default `21:30`) |
-| `ADVISORY_TIME` | from Phase 5 | When nightly advisory alerts run (default `22:00`) |
+| `ALERT_EOD_TIME` | alert runner | When "drops below" daily thresholds are checked (default `21:30`) |
+| `ADVISORY_TIME` | alert runner | When nightly advisory alerts run (default `22:00`) |
 | `DEV_USERS_FILE` | optional | JSON file of extra dev users loaded by `db.seed` (default `db/dev_users.local.json`) |
 
 ### Webhook security
