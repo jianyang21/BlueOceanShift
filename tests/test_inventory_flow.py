@@ -172,14 +172,27 @@ def bridge(monkeypatch):
     monkeypatch.setattr(wb, "handle_photo", lambda s, url, suf: calls.append(("photo", s, url)))
     monkeypatch.setattr(wb, "handle_text", lambda s, t: calls.append(("inventory", s, t)))
     monkeypatch.setattr(wa, "handle_message", lambda s, n, t: calls.append(("team", s, t)))
-    class RunNow:                                   # run the handler inline instead of in a thread
-        def __init__(self, target, args=(), daemon=None):
+    # Webhook auth: open dev mode, so unsigned test posts aren't rejected with 401 before routing.
+    for name in ("VONAGE_SIGNATURE_SECRET", "WEBHOOK_TOKEN", "VONAGE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("APP_ENV", "dev")
+    # whatsapp/server.py's Redis guards: every message is new and within the rate limit.
+    monkeypatch.setattr(wa, "is_duplicate", lambda uuid: False)
+    monkeypatch.setattr(wa, "check_rate", lambda phone, member=None: "allow")
+
+    class RunNow:                                   # run the bridge's handler inline instead of in a thread
+        def __init__(self, target, args=(), daemon=None, **_):
             self.target, self.args = target, args
 
         def start(self):
             self.target(*self.args)
 
-    monkeypatch.setattr(wb.threading, "Thread", RunNow)  # same module object whatsapp/server.py uses
+    class InlinePool:                               # and the server's worker pool too
+        def submit(self, fn, *args):
+            fn(*args)
+
+    monkeypatch.setattr(wb.threading, "Thread", RunNow)
+    monkeypatch.setattr(wa, "_pool", InlinePool())
     return wb.app.test_client(), calls
 
 
