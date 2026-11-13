@@ -7,6 +7,7 @@ whatsapp/          Vonage webhook server            python -m whatsapp.server
 orchestrator/      message → workflow classifier
 workflows/
   alerts/          threshold / scheduled / advisory alerts   python -m workflows.alerts --as <phone> "<text>"
+                   threshold alerts fire via Debezium -> Kafka   python -m workflows.alerts.cdc
   finance/         money questions from UPI data        python -m workflows.finance --as <phone> "<text>"
   inventory/       (to do)
   team/            add / remove / list staff, choose a business   python -m workflows.team --as <phone> "<text>"
@@ -79,6 +80,19 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `ALERT_EOD_TIME` | alert runner | When "drops below" daily thresholds are checked (default `21:30`) |
 | `ADVISORY_TIME` | alert runner | When nightly advisory alerts run (default `22:00`) |
 | `DEV_USERS_FILE` | optional | JSON file of extra dev users loaded by `db.seed` (default `db/dev_users.local.json`) |
+| `GEMINI_API_KEY` | bill photos | Gemini key for reading bill photos (inventory workflow) |
+| `GEMINI_MODEL` | optional | Gemini model (default `gemini-3.5-flash-lite`) |
+| `GEMINI_MIN_INTERVAL` | optional | Minimum seconds between Gemini calls (default 4) |
+| `INVENTORY_CACHE_DIR` | optional | Cache for bill-photo results (default `~/.cache/blueoceanshift/bills`) |
+| `CATALOG_COLD` | optional | `1` = treat the shop as brand new: product list only, no sales history |
+| `INVENTORY_ALERTS` | optional | `inline` (default) or `cdc` (Debezium -> Kafka -> `workflows.alerts.cdc`) |
+| `DB_CONNECT_TIMEOUT` | optional | Seconds before a Postgres connect attempt gives up (default 10) |
+| `KAFKA_BOOTSTRAP` | cdc alerts | Kafka broker (default `localhost:29092`) |
+| `KAFKA_GROUP` | optional | Kafka consumer group for the alert evaluator (default `alerts-evaluator`) |
+| `KAFKA_TOPIC_PATTERN` | optional | Topics the consumer reads (default `^mb\.public\..*`) |
+| `KAFKA_METADATA_REFRESH_MS` | optional | How fast the consumer picks up new topics (default 10000) |
+| `ALERT_MAX_EVENT_AGE_S` | optional | Older changes skip built-in stock warnings (default 1800) |
+| `REMINDER_CHECK_S` | optional | How often "still below" reminders are checked (default 900) |
 
 ### Webhook security
 
