@@ -101,6 +101,15 @@ def _fire(row: dict, text: str, now: datetime, send: Send) -> Fired:
     return Fired(row["alert_id"], text, n)
 
 
+def _isolated(alert_id: str, work: Callable[[], Optional[Fired]]) -> Optional[Fired]:
+    """Run one alert's work. If it fails, log it and carry on, so one bad alert never blocks the others."""
+    try:
+        return work()
+    except Exception:
+        log.exception("alert %s failed", alert_id)
+        return None
+
+
 def _active(alert_type: str, business_id: Optional[str]) -> list[dict]:
     with get_conn() as conn:
         return conn.execute(
@@ -132,12 +141,25 @@ def run_scheduled(now: datetime, send: Send, business_id: Optional[str] = None) 
             {"now": now, "b": business_id}).fetchall()
     fired = []
     for row in due:
-        rule = ScheduledRule.model_validate(row["rule"])
-        fired.append(_fire(row, scheduled_text(rule, row["business_id"], now), now, send))
-        if rule.frequency.value == "once":
-            _set(row["alert_id"], is_active=False, next_run_at=None)
-        else:  # missed runs (runner was down) fire once, then move to the next future time
-            _set(row["alert_id"], next_run_at=next_run(rule, now))
+        alert_id = row["alert_id"]
+        try:
+            rule = ScheduledRule.model_validate(row["rule"])
+            following = None if rule.frequency.value == "once" else next_run(rule, now)
+        except Exception:
+            # A rule we can't read or schedule: pause it (still active, but never due) rather than
+            # failing on it every minute.
+            log.exception("scheduled alert %s can't be scheduled; pausing it", alert_id)
+            _set(alert_id, next_run_at=None)
+            continue
+        # Move the schedule before firing, so a failure while firing can't leave it due every minute.
+        # Missed runs (runner was down) fire once, then move to the next future time. A "once" alert
+        # stays active until after it fires, since fire_alert only sends active alerts.
+        _set(alert_id, next_run_at=following)
+        got = _isolated(alert_id, lambda: _fire(row, scheduled_text(rule, row["business_id"], now), now, send))
+        if following is None:
+            _set(alert_id, is_active=False)
+        if got:
+            fired.append(got)
     return fired
 
 
@@ -169,43 +191,50 @@ def _threshold_text(rule: ThresholdRule, value_text: str) -> str:
     return f"{value_text}, {_OP_TEXT[rule.operator]} your {target} alert."
 
 
-def run_thresholds(now: datetime, send: Send, business_id: Optional[str] = None) -> list[Fired]:
+def _threshold_one(row: dict, now: datetime, send: Send) -> Optional[Fired]:
     eod = _daily_time("ALERT_EOD_TIME", "21:30")
     today = now.astimezone(TZ).date()
+    rule = ThresholdRule.model_validate(row["rule"])
+    alert_id, last = row["alert_id"], row["last_fired_at"]
+    if last and now - last < timedelta(minutes=rule.cooldown_minutes):
+        return None
+    falling = rule.operator in (Operator.lt, Operator.lte)
+    if falling:  # a daily total "below X" is only meaningful at the end of the day
+        if row["next_run_at"] is None:
+            _set(alert_id, next_run_at=_next_daily(eod, now))
+            return None
+        if row["next_run_at"] > now:
+            return None
+        _set(alert_id, next_run_at=_next_daily(eod, now))
+    elif last and last.astimezone(TZ).date() == today:
+        return None  # rising daily totals stay crossed: once a day is enough
+
+    if row["domain"] == "inventory":
+        metric_value = getattr(inventory, "metric_value", None)
+        if metric_value is None:
+            _skip_once(alert_id, "workflows.inventory.metric_value() doesn't exist yet")
+            return None
+        value = metric_value(row["business_id"], rule.entity, rule.metric, now)
+        if value is None:
+            return None
+        value_text = f"{(rule.entity or rule.metric).capitalize()} {rule.metric}: {value:g}"
+    else:
+        got = _finance_value(rule, row["business_id"], now)
+        if got is None:
+            _skip_once(alert_id, f"can't compute metric {rule.metric!r} (entity {rule.entity!r}) yet")
+            return None
+        value, value_text = got
+    if _OPS[rule.operator](value, rule.value):
+        return _fire(row, _threshold_text(rule, value_text), now, send)
+    return None
+
+
+def run_thresholds(now: datetime, send: Send, business_id: Optional[str] = None) -> list[Fired]:
     fired = []
     for row in _active("threshold", business_id):
-        rule = ThresholdRule.model_validate(row["rule"])
-        alert_id, last = row["alert_id"], row["last_fired_at"]
-        if last and now - last < timedelta(minutes=rule.cooldown_minutes):
-            continue
-        falling = rule.operator in (Operator.lt, Operator.lte)
-        if falling:  # a daily total "below X" is only meaningful at the end of the day
-            if row["next_run_at"] is None:
-                _set(alert_id, next_run_at=_next_daily(eod, now))
-                continue
-            if row["next_run_at"] > now:
-                continue
-            _set(alert_id, next_run_at=_next_daily(eod, now))
-        elif last and last.astimezone(TZ).date() == today:
-            continue  # rising daily totals stay crossed: once a day is enough
-
-        if row["domain"] == "inventory":
-            metric_value = getattr(inventory, "metric_value", None)
-            if metric_value is None:
-                _skip_once(alert_id, "workflows.inventory.metric_value() doesn't exist yet")
-                continue
-            value = metric_value(row["business_id"], rule.entity, rule.metric, now)
-            if value is None:
-                continue
-            value_text = f"{(rule.entity or rule.metric).capitalize()} {rule.metric}: {value:g}"
-        else:
-            got = _finance_value(rule, row["business_id"], now)
-            if got is None:
-                _skip_once(alert_id, f"can't compute metric {rule.metric!r} (entity {rule.entity!r}) yet")
-                continue
-            value, value_text = got
-        if _OPS[rule.operator](value, rule.value):
-            fired.append(_fire(row, _threshold_text(rule, value_text), now, send))
+        got = _isolated(row["alert_id"], lambda: _threshold_one(row, now, send))
+        if got:
+            fired.append(got)
     return fired
 
 
@@ -247,24 +276,34 @@ def advisory_text(rule: AdvisoryRule, business_id: str, now: datetime) -> Option
     return None  # "volatile" isn't evaluated yet
 
 
-def run_advisories(now: datetime, send: Send, business_id: Optional[str] = None) -> list[Fired]:
+def _next_advisory(at: time, now: datetime, weekly: bool) -> datetime:
+    """The next check after one done now: ADVISORY_TIME the next day, or a week on for weekly ones.
+    _next_daily() already moves to the next day, so a week on is 6 more days, not 7."""
+    return _next_daily(at, now + timedelta(days=6) if weekly else now)
+
+
+def _advisory_one(row: dict, now: datetime, send: Send) -> Optional[Fired]:
     at = _daily_time("ADVISORY_TIME", "22:00")
+    rule = AdvisoryRule.model_validate(row["rule"])
+    if row["next_run_at"] is None:
+        _set(row["alert_id"], next_run_at=_next_daily(at, now))
+        return None
+    if row["next_run_at"] > now:
+        return None
+    _set(row["alert_id"], next_run_at=_next_advisory(at, now, rule.evaluation == "weekly"))
+    if row["domain"] != "finance" or rule.metric not in SALES_METRICS or rule.entity:
+        _skip_once(row["alert_id"], f"advisory on {rule.metric!r} isn't evaluated yet")
+        return None
+    text = advisory_text(rule, row["business_id"], now)
+    return _fire(row, text, now, send) if text else None
+
+
+def run_advisories(now: datetime, send: Send, business_id: Optional[str] = None) -> list[Fired]:
     fired = []
     for row in _active("advisory", business_id):
-        rule = AdvisoryRule.model_validate(row["rule"])
-        if row["next_run_at"] is None:
-            _set(row["alert_id"], next_run_at=_next_daily(at, now))
-            continue
-        if row["next_run_at"] > now:
-            continue
-        step = timedelta(days=7) if rule.evaluation == "weekly" else timedelta(0)
-        _set(row["alert_id"], next_run_at=_next_daily(at, now) + step)
-        if row["domain"] != "finance" or rule.metric not in SALES_METRICS or rule.entity:
-            _skip_once(row["alert_id"], f"advisory on {rule.metric!r} isn't evaluated yet")
-            continue
-        text = advisory_text(rule, row["business_id"], now)
-        if text:
-            fired.append(_fire(row, text, now, send))
+        got = _isolated(row["alert_id"], lambda: _advisory_one(row, now, send))
+        if got:
+            fired.append(got)
     return fired
 
 
