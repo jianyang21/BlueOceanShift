@@ -25,6 +25,7 @@ from whatsapp.ratelimit import check_rate, is_duplicate
 from whatsapp.security import auth_mode, check_webhook, describe_auth_header, startup_warning
 from whatsapp.sender import send_text
 from workflows.alerts import process_alert
+from workflows.finance import handle as finance_handle
 from workflows.alerts.notify import is_stop, stop_latest
 from workflows.team import handle_command as handle_team_command
 
@@ -36,14 +37,13 @@ _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="wa-worker")
 _auth_header_logged = False
 
 HELP_REPLY = (
-    "I can set alerts and reminders for your business. Answers about sales and stock are coming soon.\n"
+    "I can answer questions about your UPI sales and set alerts and reminders. "
+    "Answers about stock are coming soon.\n"
     "Try:\n"
-    '- "Remind me at 6 pm to call the supplier"\n'
-    '- "Alert me when Maggi stock goes below 20"\n'
-    '- "How much did I collect today?" (coming soon)'
+    '- "How much did I collect today?"\n'
+    '- "This week vs last week"\n'
+    '- "Remind me at 6 pm to call the supplier"'
 )
-FINANCE_SOON_REPLY = ('Sales and payment answers are coming soon. You\'ll be able to ask things like '
-                      '"How much did I collect today?"')
 INVENTORY_SOON_REPLY = "Inventory answers are coming soon."
 ERROR_REPLY = "Sorry, something went wrong on our side. Please try again in a minute."
 TOO_MANY_REPLY = "You're sending messages too fast. Please wait a minute and try again."
@@ -60,7 +60,7 @@ def _alerts(text: str, phone: str) -> str:
 
 
 def _finance(text: str, phone: str) -> str:
-    return FINANCE_SOON_REPLY  # Phase 4: workflows.finance.handle
+    return finance_handle(text, phone)
 
 
 def _inventory(text: str, phone: str) -> str:

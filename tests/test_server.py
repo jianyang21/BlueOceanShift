@@ -140,6 +140,7 @@ def bot(monkeypatch):
         "created", "Threshold alert created just for you."))
     monkeypatch.delattr(srv.inventory, "handle", raising=False)
     monkeypatch.setattr(srv, "handle_team_command", lambda text, principal: None)  # not a team command
+    monkeypatch.setattr(srv, "finance_handle", lambda text, phone: "Sales today: ₹12,340 from 86 payments.")
 
     def set_category(category):
         monkeypatch.setattr(srv, "classify", lambda text: category)
@@ -158,7 +159,7 @@ def test_team_command_replies_without_the_classifier(bot, monkeypatch):
     "category, expected",
     [
         ("Alerts-workflow", "Threshold alert created just for you."),
-        ("Financial-workflow", srv.FINANCE_SOON_REPLY),
+        ("Financial-workflow", "Sales today: ₹12,340 from 86 payments."),
         ("Inventory-workflow", srv.INVENTORY_SOON_REPLY),
         ("Fallback", srv.HELP_REPLY),
         ("Something-new", srv.HELP_REPLY),  # unknown category from the classifier
