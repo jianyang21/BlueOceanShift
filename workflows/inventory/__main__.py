@@ -12,7 +12,7 @@ Numbers: see employees in the shop data (setup_db.py registers them with 91 in f
 import sys
 from pathlib import Path
 
-from workflows.inventory import bill_flow, stock_alerts
+from workflows.inventory import ask, bill_flow, stock_alerts
 
 
 def main(argv: list[str]) -> None:
@@ -29,7 +29,7 @@ def main(argv: list[str]) -> None:
     if Path(msg).suffix.lower() in (".jpg", ".jpeg", ".png", ".pdf", ".webp") and Path(msg).exists():
         print(bill_flow.process_bill(Path(msg), phone))
     else:
-        print(bill_flow.handle_message(phone, msg) or "(not for the inventory workflow - it would go to the orchestrator)")
+        print(bill_flow.handle_message(phone, msg) or ask.answer(phone, msg) or "(not for the inventory workflow - it would go to the orchestrator)")
 
 
 if __name__ == "__main__":

@@ -19,7 +19,8 @@ photo ──► rbac.authorize(INVENTORY_WRITE) ──► vision.py (Gemini, cac
 | `memory.py` | Per-shop learning: an answer is trusted after 2 confirmations; a correction resets it; UNDO un-learns |
 | `vision.py` | Photo → JSON with the shop's own product list in the prompt; results cached by image hash |
 | `stock_alerts.py` | Low / **dangerously low** (runs out before the supplier can deliver) / out of stock / recount / back in stock, plus **threshold alerts made with `workflows/alerts`** ("tell me when Maggi goes below 20") |
-| `whatsapp_bridge.py` | `whatsapp/server.py` plus photo routing (that file is not changed) |
+| `ask.py` | Stock questions answered from the database, no LLM: "how much poondu left?", "rice stock" (every rice), "what should I order" (grouped by supplier, with pack sizes), "top selling this week", "slow moving". English, Tanglish or Tamil. Alert requests are left to the Alerts workflow |
+| `whatsapp_bridge.py` | `whatsapp/server.py` plus routing for photos, bill replies and stock questions (that file is not changed) |
 | `setup_db.py` | Loads the shop data, applies `db/schema.sql` + `sql/*.sql`, registers the shops in RBAC |
 
 ## How it fits the rest of the repo (nothing outside this folder is edited)
@@ -108,6 +109,8 @@ The bridge also starts the consumer in-process when `INVENTORY_ALERTS=cdc`. Upgr
 ```bash
 python -m workflows.inventory --as 919003341209 path/to/bill.jpg   # bakery staff sends a bill
 python -m workflows.inventory --as 919003341209 "1a 2 poondu"      # answers its questions
+python -m workflows.inventory --as 919840112233 "how much poondu left?"   # kirana owner asks about stock
+python -m workflows.inventory --as 919840112233 "what should I order"
 python -m workflows.inventory --as 919841556677 "STOCK B004 12"    # bakery owner corrects a count
 ```
 

@@ -7,7 +7,9 @@ whatsapp/server.py is used as it is. This adds one check in front of its /webhoo
     text the inventory workflow is waiting for    -> inventory  ("1a 2b", "2 poondu", OK, CANCEL while a bill
        or one of its commands                                     has questions; UNDO; STOCK <item> <qty>;
                                                                   NOTIFY <item>)
-    anything else                                 -> whatsapp/server.py exactly as before (STOP, orchestrator,
+    a stock question (ask.py)                     -> inventory  ("how much poondu left?", "what should I order",
+                                                                  "top selling this week") - answered from the DB
+    anything else                                -> whatsapp/server.py exactly as before (STOP, orchestrator,
                                                                   alerts workflow)
 INVENTORY_ALERTS=cdc also starts the Debezium stream reader (stock_alerts.run_cdc) in this process.
 """
@@ -25,7 +27,7 @@ from flask import request
 
 from whatsapp import server as wa          # the team's server, unchanged
 from whatsapp.sender import send_text
-from workflows.inventory import bill_flow, stock_alerts
+from workflows.inventory import ask, bill_flow, stock_alerts
 from workflows.inventory.vision import CACHE
 
 app = wa.app
@@ -66,7 +68,7 @@ def handle_photo(sender: str, url: str, suffix: str) -> None:
 
 def handle_text(sender: str, text: str) -> None:
     try:
-        reply = bill_flow.handle_message(sender, text)
+        reply = bill_flow.handle_message(sender, text) or ask.answer(sender, text)
     except Exception as e:
         reply = "Sorry, something went wrong. Please try again."
         print(f"[inventory] text from +{sender} failed: {e!r}", flush=True)
@@ -85,7 +87,8 @@ def inventory_first():
         if kind in MEDIA_TYPES and (data.get(kind) or {}).get("url"):
             threading.Thread(target=handle_photo, args=(sender, data[kind]["url"], MEDIA_TYPES[kind]), daemon=True).start()
             return "", 200
-        if kind == "text" and data.get("text") and bill_flow.wants(sender, data["text"]):
+        if kind == "text" and data.get("text") and (bill_flow.wants(sender, data["text"])
+                                                    or ask.wants(sender, data["text"])):
             threading.Thread(target=handle_text, args=(sender, data["text"]), daemon=True).start()
             return "", 200
     except Exception as e:  # never block the team's handler because of us
