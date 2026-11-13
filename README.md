@@ -12,6 +12,7 @@ workflows/
   team/            add / remove / list staff, choose a business   python -m workflows.team --as <phone> "<text>"
 rbac/              shared permission gate - every workflow calls rbac.authorize() first
 db/                connection.py, schema.sql, seed.py        python -m db.seed
+data/synthetic/    synthetic Paytm UPI history + live replay  python -m data.synthetic.generate --reset
 tests/             pytest
 ```
 
@@ -29,6 +30,17 @@ Port 5432 already taken (e.g. a Postgres installed on your machine)? In `.env` s
 and change the port in `DATABASE_URL` to `5433`, then run `docker compose up -d --wait` again.
 
 Schema changed? `docker compose down -v && docker compose up -d --wait && python -m db.seed` (wipes local data).
+
+### Demo data (synthetic Paytm UPI payments)
+
+```bash
+python -m data.synthetic.generate --reset          # a year for every seeded business, in about 30 s
+python -m data.synthetic.live --business biz_sharma --every 5 --trend down   # one payment every 5 s
+```
+
+Same seed and same day give the same rows. The planted demo scenarios (a slow day, a regular who stopped
+coming, a dairy-payment shortfall, a vendor near the GST threshold, Megamart sales slipping) and the SQL to
+check each are in `data/synthetic/SCENARIOS.md`.
 
 ### Environment variables
 
