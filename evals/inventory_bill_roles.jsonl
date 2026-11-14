@@ -1,0 +1,9 @@
+{"id": "role-owner-sale-saves", "bill": "M001_S10036152", "as": "owner", "lang": "en", "steps": ["photo", "UNDO"], "expected": ["saved", "undone"]}
+{"id": "role-staff-sale-saves", "bill": "M002_S20037281", "as": "staff", "lang": "en", "steps": ["photo", "UNDO"], "expected": ["saved", "undone"]}
+{"id": "role-pharmacy-staff-sale", "bill": "M003_S30016543", "as": "staff", "lang": "en", "steps": ["photo", "UNDO"], "expected": ["saved", "undone"]}
+{"id": "role-new-purchase-adds-stock", "bill": "M002_S203_2026-10-31_955", "as": "owner", "lang": "ta", "steps": ["photo", "UNDO"], "expected": ["saved", "undone"]}
+{"id": "role-same-photo-twice", "bill": "M001_S10042666", "as": "owner", "lang": "en", "steps": ["photo", "photo", "UNDO"], "expected": ["saved", "duplicate", "undone"]}
+{"id": "role-question-then-ok", "bill": "M001_S10035499", "as": "owner", "lang": "ta", "steps": ["photo", "OK", "UNDO"], "expected": ["asked", "saved", "undone"]}
+{"id": "role-entered-purchase-not-twice", "bill": "M001_S103_2026-10-29_510", "as": "owner", "lang": "en", "steps": ["photo", "1a"], "expected": ["asked", "not saved"]}
+{"id": "role-unknown-number-refused", "bill": "M003_S30013907", "as": "unknown", "lang": "en", "steps": ["photo"], "expected": ["refused"]}
+{"id": "role-cancel-discards", "bill": "M001_S10016948", "as": "staff", "lang": "en", "steps": ["photo", "CANCEL"], "expected": ["asked", "not saved"]}

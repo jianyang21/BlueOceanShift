@@ -41,3 +41,25 @@ def test_summary_gate_and_report():
     assert len(problems) == 3                       # overall, numbers stage, and the drop since the previous run
     md = markdown(s, {"overall": {"rate": 0.9}, "failures": []}, problems)
     assert "FAILS" in md and "| bad |" in md and "newly failing bad" in md
+
+
+def test_bill_pack_and_role_cases_are_well_formed():
+    from evals.inventory_eval.bills import PACK, load_bills, load_roles
+    bills = load_bills()
+    assert len(bills) >= 40 and len({b["id"] for b in bills}) == len(bills)
+    for b in bills:
+        assert (PACK / b["photo"]).is_file(), b["id"]
+        assert b["truth"]["lines"] and all(ln["sku"] for ln in b["truth"]["lines"]), b["id"]
+        assert b["truth"]["direction"] in {"sale", "purchase"} and isinstance(b["reading"], dict), b["id"]
+    ids = {b["id"] for b in bills}
+    for c in load_roles():
+        assert c["bill"] in ids and len(c["steps"]) == len(c["expected"]), c["id"]
+
+
+def test_bill_lines_pair_by_product_then_name():
+    from evals.inventory_eval.bills import align, close
+    truth = [{"text": "Poondu", "sku": "K023"}, {"text": "Sugar", "sku": "K009"}]
+    lines = [{"written_as": "sugar", "sku": "K009"}, {"written_as": "pundu", "sku": "K030"}]
+    pairs = align(truth, lines)
+    assert pairs[1][1]["sku"] == "K009" and pairs[0][1]["written_as"] == "pundu"
+    assert close(104.0, 104.2) and not close(100, 104) and not close(None, 1)

@@ -12,6 +12,12 @@ message or a bill photo goes through it:
     access    who may see what: the report goes to owners only, an unknown number gets nothing
   search (the dashboard's product search box)
     search    "paal" -> milk first, "kaichal" -> the shop's fever tablets, no look-alikes
+  bills (a photo of a bill sent on WhatsApp)
+    read      Gemini read every line, each line's amount and the total as written
+    parse     quantities in stock units ("4 bag" -> 104 kg) and the bill's direction (sale / purchase)
+    match     each line is the right product of this shop, and the right supplier
+    ask       nothing wrong is saved silently: every wrong line is asked about, slips on paper are caught
+    save      as real roles: saved / asked / refused, stock moves by exactly the bill, UNDO puts it back
 
 "Where it breaks" is the first stage that failed for each case.
 """
@@ -20,11 +26,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field as dc_field
 from typing import Any, Optional
 
-STAGES = ["route", "kind", "items", "numbers", "access", "search"]
+STAGES = ["read", "parse", "match", "ask", "save", "route", "kind", "items", "numbers", "access", "search"]
 STAGE_TEXT = {
+    "read": ("Reading the photo", "every line, line amounts and the total as written (Gemini)"),
+    "parse": ("Quantities", "stock units and sale/purchase"),
+    "match": ("Bill line products", "each line -> the right product and supplier"),
+    "ask": ("Questions", "no wrong line saved without asking; paper slips caught"),
+    "save": ("Save as a role", "saved/asked/refused, stock moves exactly, UNDO restores"),
     "route": ("Routing", "stock questions come to inventory, everything else goes on"),
     "kind": ("Question type", "item / reorder / top / slow / report / unknown item"),
-    "items": ("Products", "every product meant and no others"),
+    "items": ("Products asked about", "every product meant and no others"),
     "numbers": ("Numbers", "each stock figure in the reply equals the database"),
     "access": ("Access", "report owner-only, unknown numbers refused"),
     "search": ("Search", "dashboard search: right product first, no look-alikes"),
@@ -48,6 +59,8 @@ class CaseResult:
     shop: str
     text: str
     checks: list[Check] = dc_field(default_factory=list)
+    tags: dict = dc_field(default_factory=dict)      # extra splits for the report, e.g. {"bill type": "sales_slip"}
+    info: dict = dc_field(default_factory=dict)      # numbers that are measured, not pass/fail (questions asked)
     reply: str = ""
     latency_s: float = 0.0
     error: Optional[str] = None
@@ -108,11 +121,28 @@ def summarize(results: list[CaseResult], meta: dict) -> dict:
         "group": by(lambda r: r.group),
         "lang": by(lambda r: r.lang),
         "shop": by(lambda r: r.shop),
+        "tags": {t: {k: v for k, v in by(lambda r: str(r.tags.get(t))).items() if k != "None"}
+                 for t in sorted({t for r in results for t in r.tags})},
+        "bills": _bills(results),
         "latency_s": {"p50": _pct(lat, 0.5), "p95": _pct(lat, 0.95)},
         "failures": [{"id": r.id, "text": r.text, "broke_at": r.broke_at, "error": r.error,
                       "checks": [vars(c) for c in r.checks if not c.ok], "reply": r.reply[:400]}
                      for r in results if not r.passed],
     }
+
+
+def _bills(results: list[CaseResult]) -> dict:
+    """Line-level numbers over every bill read (from CaseResult.info)."""
+    b = [r.info for r in results if "lines" in r.info]
+    if not b:
+        return {}
+    n = sum(i["lines"] for i in b)
+    return {"bills": len(b), "lines": n,
+            "lines_right": sum(i["lines_right"] for i in b),
+            "silent_wrong_lines": sum(i["silent_wrong"] for i in b),
+            "questions_per_bill": round(sum(i["questions"] for i in b) / len(b), 2),
+            "bills_without_questions": sum(i["questions"] == 0 for i in b),
+            "llm_calls": sum(i.get("llm_calls", 0) for i in b)}
 
 
 def gate(summary: dict, previous: Optional[dict], thresholds: dict) -> list[str]:
@@ -125,6 +155,9 @@ def gate(summary: dict, previous: Optional[dict], thresholds: dict) -> list[str]
         r = (summary["stage"].get(s) or {}).get("rate")
         if r is not None and r < lim:
             problems.append(f"{s} {r:.0%} < {lim:.0%}")
+    silent, lim = (summary.get("bills") or {}).get("silent_wrong_lines"), thresholds.get("max_silent_wrong_lines")
+    if silent is not None and lim is not None and silent > lim:
+        problems.append(f"{silent} wrong bill lines would be saved without asking (limit {lim})")
     p95, lim = summary["latency_s"]["p95"], thresholds.get("max_latency_p95_s")
     if p95 is not None and lim and p95 > lim:
         problems.append(f"p95 latency {p95}s > {lim}s")
@@ -170,6 +203,15 @@ def markdown(summary: dict, previous: Optional[dict], problems: list[str]) -> st
     lines += _table("By case group", summary["group"], prev.get("group") or {})
     lines += _table("By language", summary["lang"], prev.get("lang") or {})
     lines += _table("By shop", summary["shop"], prev.get("shop") or {})
+    for t, rows in summary.get("tags", {}).items():
+        lines += _table(f"By {t}", rows, (prev.get("tags") or {}).get(t) or {})
+    if summary.get("bills"):
+        b, pb = summary["bills"], prev.get("bills") or {}
+        was = f" (was {pb['silent_wrong_lines']})" if "silent_wrong_lines" in pb else ""
+        lines += [f"Bills: {b['bills']} read, {b['lines_right']}/{b['lines']} lines fully right; "
+                  f"**{b['silent_wrong_lines']} wrong lines would be saved without asking**{was}; "
+                  f"{b['questions_per_bill']} questions per bill for a new shop "
+                  f"({b['bills_without_questions']} bills saved with no question); {b['llm_calls']} Gemini calls.", ""]
     lat = summary["latency_s"]
     lines += [f"Latency: p50 {lat['p50']}s, p95 {lat['p95']}s.", ""]
     was_failing = {f["id"] for f in prev.get("failures") or []}

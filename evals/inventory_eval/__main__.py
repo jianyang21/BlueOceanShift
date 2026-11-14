@@ -5,11 +5,18 @@ Inventory workflow eval: how well inventory understands shop owners, where it br
     python -m evals.inventory_eval --previous old/summary.json # adds "vs previous" and the drop check
 
 Needs Postgres with the shop dataset (python -m workflows.inventory.setup_db --dataset ...; python -m data.unify).
-No LLM calls: stock answers and search are read from the database.
+No LLM calls by default: stock answers and search come from the database, bill readings are replayed from the pack.
 
-Case set:
-    evals/inventory_messages.jsonl   stock questions as real shop roles (owner / staff / unknown number) and
-                                     dashboard search, in English, Tanglish and Tamil script
+    python -m evals.inventory_eval --sets heldout   # the honest accuracy: messages never used to fix anything
+    python -m evals.inventory_eval --live           # bills: read every photo again with Gemini (uses quota)
+
+Case sets:
+    evals/inventory_messages.jsonl          stock questions as real shop roles (owner / staff / unknown number)
+                                            and dashboard search, in English, Tanglish and Tamil script
+    evals/inventory_messages_heldout.jsonl  more of the same, written after the fixes; never fix code against it
+    evals/inventory_bills/bills.jsonl       44 bill photos with ground truth + Gemini's reading (make_bill_pack.py)
+    evals/inventory_bill_roles.jsonl        the WhatsApp bill flow as real roles: save, ask, duplicate, CANCEL, UNDO
+                                            (in a sandbox: the database is left exactly as it was)
 
 Writes summary.json, report.md and cases.jsonl to --out (default evals/results/inventory), adds the report to the
 GitHub job summary when run in Actions, and exits 1 when a limit in thresholds.json isn't met.
@@ -145,21 +152,44 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=str(EVALS / "results" / "inventory"))
     ap.add_argument("--previous", help="summary.json of an earlier run, for the comparison and the drop check")
     ap.add_argument("--only", help="run only cases whose id starts with this")
+    ap.add_argument("--sets", default="messages,bills",
+                    help="which case sets: messages, bills, heldout (comma-separated)")
+    ap.add_argument("--live", action="store_true", help="bills: read every photo again with Gemini (uses quota)")
     a = ap.parse_args(argv)
 
     from workflows.inventory.store import db
     if not db().execute("SELECT to_regclass('public.products') IS NOT NULL").fetchone()[0]:
         print("No shop dataset in this database: run python -m workflows.inventory.setup_db --dataset <path>")
         return 2
+    sets = set(a.sets.split(","))
     phones = shop_phones()
-    cases = [c for c in load("inventory_messages.jsonl") if not a.only or c["id"].startswith(a.only)]
-    results = [run_search(c) if c.get("type") == "search" else run_message(c, phones) for c in cases]
+    results, cases = [], []
+    if "messages" in sets:
+        msgs = [c for c in load("inventory_messages.jsonl") if not a.only or c["id"].startswith(a.only)]
+        cases += msgs
+        results += [run_search(c) if c.get("type") == "search" else run_message(c, phones) for c in msgs]
+    if "heldout" in sets:   # written after the fixes and never tuned on: the honest accuracy (don't fix against it)
+        held = [c for c in load("inventory_messages_heldout.jsonl") if not a.only or c["id"].startswith(a.only)]
+        cases += held
+        results += [run_search(c) if c.get("type") == "search" else run_message(c, phones) for c in held]
+    if "bills" in sets:
+        from evals.inventory_eval.bills import load_bills, run_bill
+        bills = [b for b in load_bills() if not a.only or b["id"].startswith(a.only)]
+        cases += bills
+        results += [run_bill(b, live=a.live) for b in bills]
+        import tempfile
+        from evals.inventory_eval.bills import load_roles, run_role
+        roles = [c for c in load_roles() if not a.only or c["id"].startswith(a.only)]
+        cases += roles
+        by_id = {b["id"]: b for b in load_bills()}
+        with tempfile.TemporaryDirectory() as tmp:       # the roles' photos are "read" from the pack, never Gemini
+            results += [run_role(c, by_id, phones, Path(tmp)) for c in roles]
 
     prev = None
     if a.previous and Path(a.previous).is_file():
         prev = json.loads(Path(a.previous).read_text(encoding="utf-8"))
     summary = summarize(results, {"run_at": datetime.now().isoformat(timespec="seconds"), "cases": len(cases),
-                                  "commit": os.getenv("GITHUB_SHA", "")[:7]})
+                                  "commit": os.getenv("GITHUB_SHA", "")[:7], "live": a.live, "sets": sorted(sets)})
     problems = gate(summary, prev, json.loads((HERE / "thresholds.json").read_text(encoding="utf-8")))
     report = markdown(summary, prev, problems)
 
