@@ -13,6 +13,9 @@ whatsapp/server.py is used as it is. This adds one check in front of its /webhoo
                                                                   alerts workflow)
 GET /d/<token> serves the shop dashboard linked from the Sunday report (dashboard.py).
 INVENTORY_ALERTS=cdc also starts the Debezium stream reader (stock_alerts.run_cdc) in this process.
+
+Hosted (Render): gunicorn serves `app` from this module, and the background loops started below are replaced by
+an outside cron calling /tasks/tick (whatsapp/server.py, workers/jobs.py). See README "Deploying on Render".
 """
 from __future__ import annotations
 
@@ -128,6 +131,7 @@ if __name__ == "__main__":
     weekly_report.start_background()        # Sunday-night shop report to owners
     if stock_alerts.MODE == "cdc":
         threading.Thread(target=_cdc_forever, daemon=True).start()
-    print(f"Listening on http://localhost:3000  (inbound: /webhooks/inbound)  inventory alerts: {stock_alerts.MODE}",
+    port = int(os.getenv("PORT", "3000"))
+    print(f"Listening on http://localhost:{port}  (inbound: /webhooks/inbound)  inventory alerts: {stock_alerts.MODE}",
           flush=True)
-    app.run(host="0.0.0.0", port=3000)
+    app.run(host="0.0.0.0", port=port)

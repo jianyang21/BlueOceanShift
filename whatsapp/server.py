@@ -11,10 +11,17 @@ receipts to /webhooks/status. For each request we:
 Voice notes (message_type "audio") are transcribed by Sarvam (whatsapp/voice.py) and then handled exactly like
 the same words typed.
 
-Run from the repo root:  python -m whatsapp.server
+Run from the repo root:  python -m whatsapp.server   (port: $PORT, default 3000)
+The full bot (with bill photos and the shop dashboard) is python -m workflows.inventory.whatsapp_bridge.
+
+/tasks/tick runs the background jobs once (workers/jobs.py), for hosts with no always-on worker (Render's
+free plan): an outside cron calls it with TICK_TOKEN. See README "Deploying on Render".
 """
+import hmac
 import logging
+import os
 import sys
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -225,10 +232,52 @@ def status():
     return "", 200
 
 
+@app.get("/healthz")
+def healthz():
+    return "ok", 200
+
+
+# One tick at a time: a call that arrives while the last one is still running is answered "busy" and skipped.
+_tick_lock = threading.Lock()
+_tick_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tick")
+
+
+def _run_tick() -> None:
+    from workers.jobs import run_due  # imported here so the webhook server starts without the jobs
+    try:
+        ran = run_due()
+        print(f"[tick] {' '.join(f'{name}={n}' for name, n in ran.items())}", flush=True)
+    except Exception:
+        log.exception("tick failed")
+    finally:
+        _tick_lock.release()
+
+
+def tick_token_ok(given: str) -> bool:
+    secret = os.getenv("TICK_TOKEN", "")
+    return bool(secret) and hmac.compare_digest(given.encode(), secret.encode())
+
+
+@app.route("/tasks/tick", methods=["GET", "POST"])
+def tick():
+    """Starts the background jobs once (workers/jobs.py) and answers at once. Needs TICK_TOKEN as ?token=... or
+    "Authorization: Bearer ..."; with no TICK_TOKEN set the route doesn't exist."""
+    if not os.getenv("TICK_TOKEN"):
+        return "", 404
+    given = request.args.get("token") or request.headers.get("Authorization", "").removeprefix("Bearer ")
+    if not tick_token_ok(given):
+        return "", 401
+    if not _tick_lock.acquire(blocking=False):
+        return "busy", 200
+    _tick_pool.submit(_run_tick)
+    return "started", 202
+
+
 if __name__ == "__main__":
     print(f"Webhook auth mode: {auth_mode()}", flush=True)
     warning = startup_warning()
     if warning:
         print(f"\n{'!' * 78}\n{warning}\n{'!' * 78}\n", flush=True)
-    print("Listening on http://localhost:3000  (inbound: /webhooks/inbound)", flush=True)
-    app.run(host="0.0.0.0", port=3000)
+    port = int(os.getenv("PORT", "3000"))
+    print(f"Listening on http://localhost:{port}  (inbound: /webhooks/inbound)", flush=True)
+    app.run(host="0.0.0.0", port=port)

@@ -1,0 +1,63 @@
+# Render Blueprint (Render -> New -> Blueprint -> this repo). One free web service: the full bot
+# (workflows/inventory/whatsapp_bridge.py = whatsapp/server.py + bill photos + the shop dashboard).
+# Postgres is Neon and Redis is Upstash, both free and outside Render; background jobs run when an outside cron
+# calls /tasks/tick. Step by step: README "Deploying on Render".
+# sync: false = Render asks for the value when the Blueprint is created (secrets never go in this file).
+services:
+  - type: web
+    name: blue-ocean-shift
+    runtime: python
+    plan: free
+    region: singapore              # same region as Neon and Upstash: RBAC lookups time out after 0.5 s
+    branch: main
+    buildCommand: pip install -r requirements.txt -r workflows/inventory/requirements.txt gunicorn==23.0.0
+    # One process: replies go out on the server's own thread pool, and /tasks/tick runs one tick at a time.
+    startCommand: >-
+      gunicorn workflows.inventory.whatsapp_bridge:app
+      --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 120
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.14.0"            # same minor version as CI; Render wants a full version
+      - key: APP_ENV
+        value: prod                # webhooks need VONAGE_SIGNATURE_SECRET or WEBHOOK_TOKEN
+      - key: TICK_TOKEN
+        generateValue: true        # copy it from Render into the cron job's URL
+      # --- secrets / per-deploy values ---
+      - key: DATABASE_URL          # Neon: the DIRECT connection string (no -pooler), ...?sslmode=require
+        sync: false
+      - key: REDIS_URL             # Upstash: rediss://default:<password>@<host>:6379
+        sync: false
+      - key: DASHBOARD_URL         # https://<service name>.onrender.com (links in the Sunday report)
+        sync: false
+      - key: VONAGE_API_KEY
+        sync: false
+      - key: VONAGE_API_SECRET
+        sync: false
+      - key: VONAGE_SIGNATURE_SECRET   # Vonage Dashboard -> Settings; or leave empty and set WEBHOOK_TOKEN
+        sync: false
+      - key: WEBHOOK_TOKEN
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: JEV_API_KEY           # the classifier the agent falls back on
+        sync: false
+      - key: GEMINI_API_KEY        # bill photos
+        sync: false
+      # --- settings (same defaults as .env.example) ---
+      - key: VONAGE_FROM_NUMBER
+        value: "14157386102"
+      - key: VONAGE_MESSAGES_URL
+        value: https://messages-sandbox.nexmo.com/v1/messages
+      - key: SARVAM_LLM_MODEL
+        value: sarvam-105b-conversations
+      - key: SARVAM_LLM_REASONING
+        value: "off"
+      - key: ALERT_TZ
+        value: Asia/Kolkata
+      - key: ALERT_EOD_TIME
+        value: "21:30"
+      - key: ADVISORY_TIME
+        value: "22:00"
+      - key: INVENTORY_ALERTS
+        value: inline              # cdc needs Kafka + Debezium, which this setup doesn't have
