@@ -51,8 +51,14 @@ class Sender:
         self.employee_id = row[0] if row else None     # sales.employee_id references the dataset's employees
 
 
+def acting_business(phone: str) -> str | None:
+    """The shop this person acts for: their only one, or the one they chose with "switch to ..." (team workflow)."""
+    p = get_principal(phone)
+    return p.acting_business_id() if p else None
+
+
 def _sender(phone: str, perm: Permission = Permission.INVENTORY_WRITE) -> Sender | str:
-    d = authorize(phone, perm)
+    d = authorize(phone, perm, business_id=acting_business(phone))
     if not d:
         return d.reason
     if not db().execute("SELECT 1 FROM products WHERE merchant_id=%s LIMIT 1", (d.business_id,)).fetchone():
@@ -408,6 +414,7 @@ def _when(parsed) -> dt.datetime:
 def ingest(eid, parsed, merchant_id, employee_id, source_file) -> str:
     lines = [ln for ln in parsed["lines"] if ln["sku"] and ln["qty"]]
     conn = db()
+    when = _when(parsed)
     with stock_alerts.watch(merchant_id, [ln["sku"] for ln in lines]), conn.transaction():
         if parsed["direction"] == "sale":
             ref = f"WA-S{eid}"
@@ -416,7 +423,7 @@ def ingest(eid, parsed, merchant_id, employee_id, source_file) -> str:
             total = parsed["total"] if parsed["total"] is not None else parsed["subtotal"]
             conn.execute("INSERT INTO sales (sale_id, merchant_id, ts, customer_id, employee_id, payment_mode, total, "
                          "item_count, status) VALUES (%s,%s,%s,NULL,%s,%s,%s,%s,'completed')",
-                         (ref, merchant_id, _when(parsed), employee_id, mode, total, len(lines)))
+                         (ref, merchant_id, when, employee_id, mode, total, len(lines)))
             for n, ln in enumerate(lines, 1):
                 conn.execute("INSERT INTO sale_items (sale_id, line_no, sku, qty, unit_price, amount) "
                              "VALUES (%s,%s,%s,%s,%s,%s)",

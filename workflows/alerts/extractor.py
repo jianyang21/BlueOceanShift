@@ -61,7 +61,13 @@ There are exactly three alert types:
    monthly = the date and a time. If the message doesn't say it, set rule=null and ask for it.
 3. "advisory"   - fires on a fuzzy pattern/trend over time, with no exact number.
    e.g. "warn me if sales are slipping" -> metric=sales, pattern=declining
-   Its metric is the user's own word (sales, stock, expenses, purchases...); the threshold list doesn't apply.
+   e.g. "let me know if Maggi sales are dropping" -> metric=sales, entity=maggi, pattern=declining
+   e.g. "tell me if UPI payments look unusual" -> metric=collections, pattern=anomaly
+   e.g. "warn me if rice stock is running down faster" -> metric=stock, entity=rice, pattern=declining
+   metric is one of: sales (billed sales; with an entity = that item's quantity sold), collections
+   (UPI money received), failed_payments (failed UPI payments), stock (needs an entity) - when the user
+   means one of those. If they mean something else (expenses, purchases...), write their own word as the
+   metric; never swap in a different one.
 
 Rules:
 - Output ONLY a JSON object that matches the JSON Schema below. No prose, no markdown.
@@ -222,8 +228,8 @@ def _settle(extraction: AlertExtraction, text: str) -> AlertExtraction:
         mt = metric(rule.metric)
         if mt is not None and mt.name in METRIC_DOMAIN:
             extraction.domain = METRIC_DOMAIN[mt.name]
-        elif mt is not None and mt.name == "sales" and rule.alert_type == "advisory":
-            extraction.domain = "finance"  # a sales trend is the business's money, not one item's stock
+        elif mt is not None and mt.name == "sales" and rule.alert_type == "advisory" and not rule.entity:
+            extraction.domain = "finance"  # the shop's sales trend is money; one item's sales is left to the model
     return extraction
 
 
@@ -278,8 +284,11 @@ _SCOPE_TEXT = {
 
 
 def watch_problem(rule) -> Optional[str]:
-    """A threshold alert we could never fire (metric with no data source, or an item metric without an item)
+    """A threshold or advisory alert we could never fire (metric with no data source, or an item metric without an item)
     -> the question to ask instead of saving it. None when it can be watched."""
+    if rule.alert_type == "advisory":
+        from workflows.alerts.advisory import problem
+        return problem(rule)
     if rule.alert_type != "threshold":
         return None
     from workflows.alerts.metrics import METRICS, metric
@@ -295,9 +304,12 @@ def watch_problem(rule) -> Optional[str]:
 def item_problem(rule, business_id: Optional[str]) -> Optional[str]:
     """The alert names an item this shop doesn't sell ("football" at a bakery) -> ask, don't save an alert that
     can never fire. Shops without a product catalogue are not checked (nothing to check against)."""
-    if rule.alert_type != "threshold" or not rule.entity or not business_id:
+    if rule.alert_type not in ("threshold", "advisory") or not rule.entity or not business_id:
         return None
-    from workflows.alerts.metrics import metric
+    if rule.alert_type == "advisory":
+        from workflows.alerts.advisory_metrics import metric
+    else:
+        from workflows.alerts.metrics import metric
     mt = metric(rule.metric)
     if mt is None or mt.entity == "none":
         return None

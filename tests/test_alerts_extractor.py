@@ -86,6 +86,9 @@ def test_a_sales_trend_is_finance(llm_says):
     llm_says({"is_alert": True, "domain": "inventory",
               "rule": {"alert_type": "advisory", "metric": "sales", "pattern": "declining"}})
     assert ex.extract_alert("sales kammi aana ellarukkum sollu").domain == "finance"
+    llm_says({"is_alert": True, "domain": "inventory",
+              "rule": {"alert_type": "advisory", "metric": "sales", "entity": "maggi", "pattern": "declining"}})
+    assert ex.extract_alert("let me know if Maggi sales keep dropping").domain == "inventory"  # one item: kept
 
 
 def test_a_metric_we_cant_watch_is_asked_about_not_saved(llm_says):

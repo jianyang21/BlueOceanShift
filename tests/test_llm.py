@@ -11,6 +11,10 @@ class FakeClient:
         self.calls, self.content = [], content
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
+    def with_options(self, **kw):
+        self.options = kw
+        return self
+
     def create(self, **kw):
         self.calls.append(kw)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.content))])
@@ -45,6 +49,12 @@ def test_one_call_can_override_model_reasoning_and_room(monkeypatch):
     llm.chat_json([], fake, model="sarvam-105b", reasoning="low", max_tokens=8192)
     call = fake.calls[0]
     assert (call["model"], call["reasoning_effort"], call["max_tokens"]) == ("sarvam-105b", "low", 8192)
+
+
+def test_one_call_can_wait_longer():
+    fake = FakeClient()
+    llm.chat_json([], fake, timeout=180)
+    assert fake.options == {"timeout": 180}
 
 
 def test_empty_reply_is_empty_text():

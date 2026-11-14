@@ -48,13 +48,17 @@ def _reasoning(level: Optional[str] = None) -> dict:
 
 
 def chat_json(messages: list[dict], client_: Optional[OpenAI] = None, model: Optional[str] = None,
-              reasoning: Optional[str] = None, max_tokens: Optional[int] = None) -> str:
+              reasoning: Optional[str] = None, max_tokens: Optional[int] = None,
+              timeout: Optional[float] = None) -> str:
     """One JSON-mode completion at temperature 0; returns the message text ("" if empty).
-    `model`, `reasoning` and `max_tokens` override the defaults for this call (the evals' judge thinks first,
-    and thinking needs room: it counts toward max_tokens)."""
+    `model`, `reasoning`, `max_tokens` and `timeout` (seconds) override the defaults for this call (the evals'
+    judge thinks first: thinking needs room, since it counts toward max_tokens, and time)."""
     LIMITER.acquire(timeout=WAIT_SECONDS)
     extra = {"max_tokens": max_tokens} if max_tokens else {}
-    resp = (client_ or client()).chat.completions.create(
+    c = client_ or client()
+    if timeout:
+        c = c.with_options(timeout=timeout)
+    resp = c.chat.completions.create(
         model=model or MODEL, messages=messages, response_format={"type": "json_object"}, temperature=0,
         **_reasoning(reasoning), **extra)
     return resp.choices[0].message.content or ""

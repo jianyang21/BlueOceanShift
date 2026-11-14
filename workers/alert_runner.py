@@ -13,9 +13,12 @@ Each tick(now):
                   lt/lte ("daily sales drop below 5000") are checked once a day at ALERT_EOD_TIME.
                   cooldown_minutes is respected via last_fired_at.
                   Inventory metrics use workflows.inventory.metric_value() if it exists, else are skipped.
-  * Advisory    - once a day at ADVISORY_TIME: declining/increasing compares the last lookback_days with
-                  the window before (cut-off: low 25%, medium 15%, high 10%); anomaly compares today with the
-                  same weekday over the last 8 weeks (more than 2.5 standard deviations).
+  * Advisory    - once a day at ADVISORY_TIME (weekly ones every 7 days): due alerts are claimed with
+                  SKIP LOCKED (so several runners can share them), their daily history comes from
+                  workflows/alerts/series.py (bills / UPI queried directly, stock from nightly readings)
+                  and is checked by the pure detectors in
+                  workflows/alerts/detectors.py: declining / increasing / anomaly / volatile. Sales = bills;
+                  UPI money is "collections". Stock readings are stored every night for watched items.
 
 Every message is built from that alert's own rule and the computed numbers (never invented), and sent
 through workflows.alerts.notify.fire_alert, so deliveries and STOP keep working.
@@ -26,10 +29,9 @@ import argparse
 import logging
 import sys
 import os
-import statistics
 import time as clock
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Callable, Optional
 from zoneinfo import ZoneInfo
 
@@ -38,19 +40,18 @@ from dotenv import load_dotenv
 import workflows.inventory as inventory
 from db import get_conn
 from whatsapp.sender import send_text
-from workflows.alerts.models import AdvisoryRule, Operator, ScheduledRule, ThresholdRule
+from workflows.alerts import advisory, series
+from workflows.alerts.models import Operator, ScheduledRule, ThresholdRule
 from workflows.alerts.notify import fire_alert
 from workflows.alerts.schedule import next_run
 from workflows.finance import queries
-from workflows.finance.handler import answer, payments, rupees
+from workflows.finance.handler import answer, counted, payments, rupees
 from workflows.finance.models import FinanceQuery
 
 load_dotenv()
 log = logging.getLogger(__name__)
 
 TZ = ZoneInfo(os.getenv("ALERT_TZ", "Asia/Kolkata"))
-SENSITIVITY_CUTOFF = {"low": 0.25, "medium": 0.15, "high": 0.10}
-ANOMALY_SIGMAS = 2.5
 SALES_METRICS = {"sales", "daily sales", "daily_sales", "collections", "collection", "upi collections", "revenue"}
 FAILED_METRICS = {"failed_payments", "failed payments", "failed transactions", "failed_transactions"}
 
@@ -179,7 +180,7 @@ def _finance_value(rule: ThresholdRule, business_id: str, now: datetime) -> Opti
         return None
     if rule.metric in SALES_METRICS:
         t = queries.sales(business_id, start, end, now)
-        return float(t.amount), f"Today's sales so far: {rupees(t.amount)} from {payments(t.count)}"
+        return float(t.amount), f"Today's sales so far: {rupees(t.amount)} from {counted(t)}"
     if rule.metric in FAILED_METRICS:
         t = queries.failed_payments(business_id, start, end, now)
         return float(t.count), f"{payments(t.count).capitalize()} failed today ({rupees(t.amount)})"
@@ -239,41 +240,10 @@ def run_thresholds(now: datetime, send: Send, business_id: Optional[str] = None)
 
 
 # --------------------------------------------------------------------------- #
-# Advisory
+# Advisory (detection lives in workflows/alerts/advisory.py; history in workflows/alerts/series.py)
 # --------------------------------------------------------------------------- #
-def _days_sales(business_id: str, first: datetime, days: int, now: datetime) -> float:
-    return float(queries.sales(business_id, first, first + timedelta(days=days), now).amount)
-
-
-def advisory_text(rule: AdvisoryRule, business_id: str, now: datetime) -> Optional[str]:
-    """The message if the pattern shows up in the numbers, else None."""
-    today = datetime.combine(now.astimezone(TZ).date(), time.min, tzinfo=TZ)
-    if rule.pattern in ("declining", "increasing"):
-        n = rule.lookback_days
-        last = _days_sales(business_id, today - timedelta(days=n), n, now)       # full days, ending yesterday
-        before = _days_sales(business_id, today - timedelta(days=2 * n), n, now)
-        if not before:
-            return None
-        change = (last - before) / before
-        cutoff = SENSITIVITY_CUTOFF[rule.sensitivity]
-        if (rule.pattern == "declining" and change <= -cutoff) or (rule.pattern == "increasing" and change >= cutoff):
-            word = "slipping" if change < 0 else "rising"
-            return (f"Sales are {word}: the last {n} days brought {rupees(last)}, {abs(change):.0%} "
-                    f"{'less' if change < 0 else 'more'} than the {n} days before ({rupees(before)}).")
-        return None
-    if rule.pattern == "anomaly":
-        so_far = now - today
-        past = [_days_sales(business_id, today - timedelta(days=7 * k), 1, today - timedelta(days=7 * k) + so_far)
-                for k in range(1, 9)]
-        now_value = _days_sales(business_id, today, 1, now)
-        if len([p for p in past if p]) < 4:
-            return None
-        mean, sd = statistics.mean(past), statistics.pstdev(past)
-        if sd and abs(now_value - mean) > ANOMALY_SIGMAS * sd:
-            return (f"Unusual day: sales so far are {rupees(now_value)}, against {rupees(mean)} by this time on "
-                    f"a usual {now.astimezone(TZ):%A} (last 8 weeks).")
-        return None
-    return None  # "volatile" isn't evaluated yet
+ADVISORY_BATCH = 500
+_snapshot_day: Optional[date] = None  # the day this process last stored the nightly stock readings
 
 
 def _next_advisory(at: time, now: datetime, weekly: bool) -> datetime:
@@ -282,28 +252,45 @@ def _next_advisory(at: time, now: datetime, weekly: bool) -> datetime:
     return _next_daily(at, now + timedelta(days=6) if weekly else now)
 
 
-def _advisory_one(row: dict, now: datetime, send: Send) -> Optional[Fired]:
-    at = _daily_time("ADVISORY_TIME", "22:00")
-    rule = AdvisoryRule.model_validate(row["rule"])
-    if row["next_run_at"] is None:
-        _set(row["alert_id"], next_run_at=_next_daily(at, now))
-        return None
-    if row["next_run_at"] > now:
-        return None
-    _set(row["alert_id"], next_run_at=_next_advisory(at, now, rule.evaluation == "weekly"))
-    if row["domain"] != "finance" or rule.metric not in SALES_METRICS or rule.entity:
-        _skip_once(row["alert_id"], f"advisory on {rule.metric!r} isn't evaluated yet")
-        return None
-    text = advisory_text(rule, row["business_id"], now)
-    return _fire(row, text, now, send) if text else None
+def _claim_advisories(now: datetime, at: time, business_id: Optional[str]) -> list[dict]:
+    """Take up to ADVISORY_BATCH due advisory alerts and move each to its next check in the same statement.
+    SKIP LOCKED lets several runners share the work: each alert is claimed by exactly one of them."""
+    with get_conn() as conn:
+        return conn.execute(
+            """UPDATE alerts a
+                  SET next_run_at = CASE WHEN a.rule->>'evaluation' = 'weekly' THEN %(weekly)s ELSE %(daily)s END
+                WHERE a.alert_id IN (
+                      SELECT alert_id FROM alerts
+                       WHERE is_active AND alert_type = 'advisory' AND next_run_at <= %(now)s
+                         AND (%(b)s::text IS NULL OR business_id = %(b)s)
+                       ORDER BY next_run_at LIMIT %(n)s
+                       FOR UPDATE SKIP LOCKED)
+            RETURNING a.*""",
+            {"now": now, "b": business_id, "n": ADVISORY_BATCH, "daily": _next_advisory(at, now, False),
+             "weekly": _next_advisory(at, now, True)}).fetchall()
 
 
 def run_advisories(now: datetime, send: Send, business_id: Optional[str] = None) -> list[Fired]:
+    global _snapshot_day
+    at = _daily_time("ADVISORY_TIME", "22:00")
+    with get_conn() as conn:  # new alerts: first check at the next ADVISORY_TIME
+        conn.execute(
+            """UPDATE alerts SET next_run_at = %(first)s
+                WHERE is_active AND alert_type = 'advisory' AND next_run_at IS NULL
+                  AND (%(b)s::text IS NULL OR business_id = %(b)s)""",
+            {"first": _next_daily(at, now), "b": business_id})
+    today = now.date()
+    if now.time() >= at and _snapshot_day != today:
+        # one stock reading per watched item per day, also on days a weekly alert isn't checked
+        with series.connect() as conn:
+            series.snapshot_levels(conn, today, business_id)
+        _snapshot_day = today if business_id is None else _snapshot_day
     fired = []
-    for row in _active("advisory", business_id):
-        got = _isolated(row["alert_id"], lambda: _advisory_one(row, now, send))
-        if got:
-            fired.append(got)
+    while rows := _claim_advisories(now, at, business_id):
+        for row, text in advisory.evaluate(rows, now):
+            got = _isolated(row["alert_id"], lambda: _fire(row, text, now, send))
+            if got:
+                fired.append(got)
     return fired
 
 

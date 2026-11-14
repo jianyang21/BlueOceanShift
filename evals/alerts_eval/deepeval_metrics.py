@@ -25,6 +25,7 @@ from llm import chat_json, client  # noqa: E402
 JUDGE_MODEL = os.getenv("EVAL_JUDGE_MODEL", "sarvam-105b")
 JUDGE_REASONING = os.getenv("EVAL_JUDGE_REASONING", "low")  # without thinking, scores for one answer swing 0.3-1.0
 JUDGE_MAX_TOKENS = 8192
+JUDGE_TIMEOUT_SECONDS = 180  # thinking takes 10-60 s; the bot's own 30 s limit is for people waiting
 JUDGE_THRESHOLD = 0.7
 
 
@@ -67,7 +68,8 @@ class SarvamJudge(DeepEvalBaseLLM):
         super().__init__(model)
 
     def _ask(self, messages: list[dict]) -> str:
-        return chat_json(messages, model=self.model_name, reasoning=self.reasoning, max_tokens=JUDGE_MAX_TOKENS)
+        return chat_json(messages, model=self.model_name, reasoning=self.reasoning, max_tokens=JUDGE_MAX_TOKENS,
+                         timeout=JUDGE_TIMEOUT_SECONDS)
 
     def load_model(self):
         return client()
