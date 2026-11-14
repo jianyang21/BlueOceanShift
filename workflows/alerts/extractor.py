@@ -8,8 +8,7 @@ Called after the orchestrator classifies a message as "Alerts-workflow":
     reply(result.message)
 
 Env:
-    GROQ_API_KEY   - Groq key (required)
-    GROQ_MODEL     - defaults to openai/gpt-oss-120b
+    SARVAM_API_KEY - Sarvam key (required); model and reasoning are set in llm/
     DATABASE_URL   - postgresql://user:pass@host:5432/db
     ALERT_TZ       - default timezone for schedules, defaults to Asia/Kolkata
 """
@@ -25,18 +24,18 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 from dotenv import load_dotenv
-from groq import Groq
+from openai import OpenAI
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from workflows.alerts.models import AlertExtraction, ScheduledRule
 from workflows.alerts.schedule import next_run
 from db import get_conn
+from llm import chat_json
 from rbac import Audience, Decision, Domain, Permission, Scope, authorize
 
 load_dotenv()
 
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 DEFAULT_TZ = os.getenv("ALERT_TZ", "Asia/Kolkata")
 MAX_ATTEMPTS = 2  # first try + one repair round with the validation error
 
@@ -91,9 +90,8 @@ class AlertResult:
 # --------------------------------------------------------------------------- #
 # LLM extraction
 # --------------------------------------------------------------------------- #
-def extract_alert(text: str, client: Optional[Groq] = None, tz: str = DEFAULT_TZ) -> AlertExtraction:
-    """Ask Groq for a rule and validate it with pydantic, retrying once with the error."""
-    client = client or Groq(api_key=os.environ["GROQ_API_KEY"])
+def extract_alert(text: str, client: Optional[OpenAI] = None, tz: str = DEFAULT_TZ) -> AlertExtraction:
+    """Ask the LLM (Sarvam, see llm/) for a rule and validate it with pydantic, retrying once with the error."""
     now = datetime.now(ZoneInfo(tz))
     system = SYSTEM_PROMPT.format(schema=json.dumps(AlertExtraction.model_json_schema()))
     messages = [
@@ -106,13 +104,7 @@ def extract_alert(text: str, client: Optional[Groq] = None, tz: str = DEFAULT_TZ
 
     last_err: Exception | None = None
     for _ in range(MAX_ATTEMPTS):
-        resp = client.chat.completions.create(
-            model=GROQ_MODEL,
-            messages=messages,
-            response_format={"type": "json_object"},
-            temperature=0,
-        )
-        raw = resp.choices[0].message.content or ""
+        raw = chat_json(messages, client)
         try:
             extraction = AlertExtraction.model_validate_json(raw)
         except ValidationError as e:

@@ -1,7 +1,7 @@
 """
 Finance workflow: handle(text, phone) -> a short WhatsApp reply.
 
-    rbac.authorize(FINANCE_VIEW) -> Groq fills a FinanceQuery -> fixed queries (queries.py) -> reply
+    rbac.authorize(FINANCE_VIEW) -> the LLM fills a FinanceQuery -> fixed queries (queries.py) -> reply
 
 Numbers come only from the queries; the reply never invents any. There's no bank balance in our data,
 so "balance" is answered with what we do know and says plainly that the balance isn't visible.

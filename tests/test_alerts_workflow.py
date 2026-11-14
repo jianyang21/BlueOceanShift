@@ -1,4 +1,4 @@
-"""Live: real Groq extraction + RBAC gate + DB insert, as different seeded roles."""
+"""Live: real Sarvam LLM extraction + RBAC gate + DB insert, as different seeded roles."""
 import pytest
 
 from db import get_conn
@@ -12,7 +12,7 @@ from tests.conftest import (
 )
 from workflows.alerts import process_alert
 
-pytestmark = [pytest.mark.llm, pytest.mark.integration, pytest.mark.usefixtures("seeded_db", "groq_key")]
+pytestmark = [pytest.mark.llm, pytest.mark.integration, pytest.mark.usefixtures("seeded_db", "llm_key")]
 
 
 def _row(alert_id):
