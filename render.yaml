@@ -18,13 +18,13 @@ services:
     healthCheckPath: /healthz
     envVars:
       - key: PYTHON_VERSION
-        value: "3.14"              # same as CI
+        value: "3.14.0"            # same minor version as CI; Render wants a full version
       - key: APP_ENV
         value: prod                # webhooks need VONAGE_SIGNATURE_SECRET or WEBHOOK_TOKEN
       - key: TICK_TOKEN
         generateValue: true        # copy it from Render into the cron job's URL
       # --- secrets / per-deploy values ---
-      - key: DATABASE_URL          # Neon: the pooled connection string (…-pooler…/neondb?sslmode=require)
+      - key: DATABASE_URL          # Neon: the DIRECT connection string (no -pooler), ...?sslmode=require
         sync: false
       - key: REDIS_URL             # Upstash: rediss://default:<password>@<host>:6379
         sync: false

@@ -292,12 +292,14 @@ Free setup: the bot on Render (`render.yaml`), Postgres on [Neon](https://neon.c
 [Upstash](https://upstash.com), and the background jobs started by a free cron service. Put all three in
 **Singapore**: RBAC lookups give up after 0.5 s.
 
-1. **Neon**: create a project in AWS Singapore. Under the compute settings, set the maximum size to 0.25 CU
-   (see the limits below). Copy the **pooled** connection string (host has `-pooler`, ends `?sslmode=require`).
-   Copy your local database there (schema, shop data, your dev users), leaving out the UPI table, which is the
-   biggest one and is rebuilt smaller. Neon's free storage is 0.5 GB and this comes to about 250 MB:
+1. **Neon**: create a project in AWS Singapore with Postgres 16 (the same as docker-compose). Under the compute
+   settings, set the maximum size to 0.25 CU (see the limits below). Copy the **direct** connection string
+   (Connection pooling off: no `-pooler` in the host); every connection here is short-lived, and direct avoids
+   the pooler's transaction-mode limits. Copy your local database there (schema, shop data, your dev users),
+   leaving out the UPI table, which is the biggest one and is rebuilt smaller. Neon's free storage is 0.5 GB
+   and this comes to about 250 MB:
    ```bash
-   docker exec blue_ocean_db pg_dump -U blue_ocean -d blue_ocean --no-owner --no-privileges        --exclude-table-data=transactions -Fc -f /tmp/bos.dump
+   docker exec blue_ocean_db pg_dump -U blue_ocean -d blue_ocean --no-owner --no-privileges --exclude-table-data=transactions -Fc -f /tmp/bos.dump
    docker exec blue_ocean_db pg_restore --no-owner --no-privileges -d "<neon url>" /tmp/bos.dump
    # then, with DATABASE_URL set to the Neon URL (PowerShell: $env:DATABASE_URL="<neon url>"):
    python -m data.unify                                          # the 3 shops' UPI history, ending today
