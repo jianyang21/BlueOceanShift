@@ -166,18 +166,18 @@ def test_declining_sales_advisory_at_advisory_time(shop):
         shop.sale(at(10, day=FRI - timedelta(days=n)), 1000)
     for n in range(1, 8):
         shop.sale(at(10, day=FRI - timedelta(days=n)), 800)
-    shop.alert({"alert_type": "advisory", "metric": "sales", "pattern": "declining"})
-    shop.alert({"alert_type": "advisory", "metric": "sales", "pattern": "increasing"})  # mustn't fire
+    shop.alert({"alert_type": "advisory", "metric": "collections", "pattern": "declining"})
+    shop.alert({"alert_type": "advisory", "metric": "collections", "pattern": "increasing"})  # mustn't fire
     assert shop.tick(at(21)) == []                       # sets the first check for 22:00
     fired = shop.tick(at(22, 1))
     assert [f.text for f in fired] == [
-        "Sales are slipping: the last 7 days brought ₹5,600, 20% less than the 7 days before (₹7,000)."]
+        "UPI collections are slipping: the last 7 days brought ₹5,600, 20% less than the 7 days before (₹7,000)."]
     assert shop.tick(at(22, 30)) == []                   # next check tomorrow
 
 
 @pytest.mark.integration
 def test_weekly_advisory_is_checked_every_7_days(shop):
-    a = shop.alert({"alert_type": "advisory", "metric": "sales", "pattern": "declining", "evaluation": "weekly"})
+    a = shop.alert({"alert_type": "advisory", "metric": "collections", "pattern": "declining", "evaluation": "weekly"})
     shop.tick(at(21))                                    # sets the first check for 22:00
     shop.tick(at(22, 1))
     assert shop.row(a)["next_run_at"] == at(22, day=FRI + timedelta(days=7))
@@ -209,9 +209,10 @@ def test_anomaly_advisory(shop):
     for k, amount in enumerate([950, 1000, 1050, 1000, 980, 1020, 990, 1010], start=1):
         shop.sale(at(10, day=FRI - timedelta(days=7 * k)), amount)
     shop.sale(at(10), 5000)
-    shop.alert({"alert_type": "advisory", "metric": "sales", "pattern": "anomaly"})
+    shop.alert({"alert_type": "advisory", "metric": "upi payments", "pattern": "anomaly"})
     shop.tick(at(21))
-    assert shop.tick(at(22, 1))[0].text.startswith("Unusual day: sales so far are ₹5,000")
+    assert shop.tick(at(22, 1))[0].text == (
+        "Unusual day: UPI collections so far today are ₹5,000, against ₹1,000 on a usual Friday (last 8 weeks).")
 
 
 @pytest.mark.integration
@@ -264,11 +265,11 @@ def test_planted_megamart_decline_triggers_an_advisory(seeded_db):
     with get_conn() as conn:
         load(conn, "biz_megamart", txns, planned, reset=True)
     shop = Shop("biz_megamart", "u_priya")
-    a = shop.alert({"alert_type": "advisory", "metric": "sales", "pattern": "declining"},
+    a = shop.alert({"alert_type": "advisory", "metric": "collections", "pattern": "declining"},
                    next_run_at=now - timedelta(minutes=1))
     try:
         fired = shop.tick(now)
-        assert len(fired) == 1 and fired[0].text.startswith("Sales are slipping")
+        assert len(fired) == 1 and fired[0].text.startswith("UPI collections are slipping")
         assert "20% less than the 7 days before" in fired[0].text
         assert shop.sender.sent[0][0] == "919800000010"  # Priya, the owner who set it
     finally:

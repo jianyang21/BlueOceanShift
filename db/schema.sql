@@ -138,6 +138,11 @@ CREATE INDEX IF NOT EXISTS idx_alerts_threshold_lookup
     ON alerts (business_id, (rule->>'entity'), (rule->>'metric'))
     WHERE alert_type = 'threshold' AND is_active;
 
+-- Advisory alerts: "which advisory alerts in this business watch metric X?"
+CREATE INDEX IF NOT EXISTS idx_alerts_advisory_lookup
+    ON alerts (business_id, (rule->>'metric'))
+    WHERE alert_type = 'advisory' AND is_active;
+
 -- "Which alerts name person X?"  (visible_ppl @> '["Ravi"]')
 CREATE INDEX IF NOT EXISTS idx_alerts_visible_ppl
     ON alerts USING GIN (visible_ppl jsonb_path_ops);
@@ -162,6 +167,9 @@ CREATE TABLE IF NOT EXISTS alert_unsubscribes (
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     PRIMARY KEY (alert_id, user_id)
 );
+
+-- Advisory alerts keep nightly stock readings in daily_metrics; workflows/alerts/series.py creates that table
+-- itself on first use, so there is nothing to migrate.
 
 -- =========================================================================
 -- Paytm UPI data. Synthetic for now (data/synthetic/), so is_synthetic marks

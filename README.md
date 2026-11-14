@@ -34,16 +34,28 @@ and change the port in `DATABASE_URL` to `5433`, then run `docker compose up -d 
 
 Schema changed? `docker compose down -v && docker compose up -d --wait && python -m db.seed` (wipes local data).
 
-### Demo data (synthetic Paytm UPI payments)
+### Demo data: one dataset for every workflow
+
+The inventory workflow's shop dataset (Sri Murugan Stores, Lakshmi Bakery & Sweets, Sri Sakthi Medicals) is the
+demo data for stock, bills, finance answers and alerts:
 
 ```bash
-python -m data.synthetic.generate --reset          # a year for every seeded business, in about 30 s
+pip install -r workflows/inventory/requirements.txt
+python -m workflows.inventory.setup_db --dataset ../merchant_bot_dataset_next   # once
+python -m data.unify          # on any day you demo: moves the dataset to end today, plants the scenarios (~1 min)
+```
+
+For those shops "sales" are completed bills (cash, UPI, card, khata), "UPI collected" is UPI payments, and
+"balance" comes from the bank statement. Details and the planted scenarios: `data/UNIFIED.md`.
+
+The older UPI-only shops (Sharma Kirana, Pune Megamart, Selvi Vegetables) still work:
+
+```bash
+python -m data.synthetic.generate --reset          # a year for each, in about 30 s
 python -m data.synthetic.live --business biz_sharma --every 5 --trend down   # one payment every 5 s
 ```
 
-Same seed and same day give the same rows. The planted demo scenarios (a slow day, a regular who stopped
-coming, a dairy-payment shortfall, a vendor near the GST threshold, Megamart sales slipping) and the SQL to
-check each are in `data/synthetic/SCENARIOS.md`.
+Their scenarios (including a vendor near the GST threshold) are in `data/synthetic/SCENARIOS.md`.
 
 ### Alerts that fire
 
@@ -53,8 +65,28 @@ python -m workflows.alerts.notify --latest <phone>    # fire a person's latest a
 ```
 
 Scheduled alerts fire at their time; "above X" thresholds fire as soon as today's total crosses X (once a day);
-"below X" thresholds are checked at `ALERT_EOD_TIME`; trend and anomaly advisories run at `ADVISORY_TIME`.
+"below X" thresholds are checked at `ALERT_EOD_TIME`; advisories run at `ADVISORY_TIME`.
 Inventory thresholds wait for `workflows.inventory.metric_value()`.
+
+**Advisory alerts** ("let me know if Maggi sales are dropping") are checked once a night (weekly ones every 7 days):
+
+```
+alert_runner ─► claim due alerts (SKIP LOCKED) ─► series.history() ─► detector ─► template ─► fire_alert
+```
+
+| Metric | Source | Per item | History |
+|---|---|---|---|
+| `sales` | bills (`sales` / `sale_items`) | qty sold | queried from bills |
+| `collections` | UPI `transactions` | - | queried |
+| `failed_payments` | UPI `transactions` | - | queried |
+| `stock` | `inventory.qty_on_hand` | required | a reading kept each night, from the day it is first watched |
+
+Patterns: `declining` / `increasing` (last N days against the N before), `anomaly` (today against the same
+weekday over 8 weeks), `volatile` (day-to-day swings grew). The detectors are pure functions in
+`workflows/alerts/detectors.py`; to watch a new metric, add one entry to `workflows/alerts/advisory_metrics.py`.
+Sales and UPI history is queried straight from bills and payments, so nothing needs updating when a bill is
+edited or back-dated. Stock readings live in `daily_metrics`, which the runner creates by itself. Several
+runners can run at once: each due alert is claimed by exactly one.
 
 ### Environment variables
 

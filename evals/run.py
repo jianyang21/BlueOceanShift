@@ -52,12 +52,19 @@ def matches(actual: Any, expected: Any) -> bool:
 
 
 def read_with_retry(reader: Callable[[str], dict], text: str) -> dict:
-    """One retry after a pause, for rate limits and passing API errors."""
-    try:
-        return reader(text)
-    except Exception:
-        time.sleep(30)
-        return reader(text)
+    """Wait out rate limits so they are never scored as wrong answers;
+    any other error gets one retry after a pause."""
+    for attempt in range(6):
+        try:
+            return reader(text)
+        except Exception as e:
+            if "tokens per day" in str(e).lower():   # can't be waited out: a score now would be meaningless
+                raise SystemExit(f"\nStopped: the LLM's daily token limit is used up, try later. ({str(e)[:200]})")
+            rate_limited = "429" in str(e) or "rate limit" in str(e).lower()
+            if attempt == 5 or (attempt >= 1 and not rate_limited):
+                raise
+            time.sleep(30 if rate_limited else 10)
+    raise AssertionError("unreachable")
 
 
 def run(name: str, limit: int | None = None, show_misses: bool = False) -> dict[str, float]:
