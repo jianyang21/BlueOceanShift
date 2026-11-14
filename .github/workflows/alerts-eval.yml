@@ -1,0 +1,85 @@
+# Every morning: how well the alert workflow reads messages, where it breaks, and whether that changed since
+# the previous run. Runs the real pipeline (Sarvam LLM + RBAC + Postgres) on evals/alerts*.jsonl with DeepEval
+# (python -m evals.alerts_eval). The report goes to the job summary; summary.json, report.md and cases.jsonl
+# are kept as the "alerts-eval" artifact for 90 days. The job fails when a threshold in
+# evals/alerts_eval/thresholds.json isn't met (GitHub emails the repo admins about failed scheduled runs).
+#
+# Needs one repository secret: SARVAM_API_KEY (Settings -> Secrets and variables -> Actions).
+name: alerts-eval
+
+on:
+  schedule:
+    - cron: "30 1 * * *"   # 07:00 IST (01:30 UTC). GitHub may start scheduled runs a few minutes late.
+  workflow_dispatch:         # "Run workflow" button, for a run after a prompt or model change
+
+permissions:
+  contents: read
+  actions: read              # to download the previous run's results for the comparison
+
+concurrency:
+  group: alerts-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
+      DEEPEVAL_TELEMETRY_OPT_OUT: "YES"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the Sarvam key is set
+        run: |
+          if [ -z "$SARVAM_API_KEY" ]; then
+            echo "::error::Add the SARVAM_API_KEY repository secret (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"   # deepeval's dependencies; the tests workflow uses 3.14
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            evals/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt -r evals/requirements.txt
+          if [ -f workflows/inventory/requirements.txt ]; then pip install -r workflows/inventory/requirements.txt; fi
+
+      - name: Start Postgres and Redis (the README's setup steps)
+        run: |
+          cp docker-compose.example.yml docker-compose.yml
+          cp .env.example .env
+          docker compose up -d --wait
+          python -c "from tests.conftest import _services_up; r = _services_up(); assert r is None, r"
+
+      - name: Seed dev data (the roles the end-to-end cases run as)
+        run: python -m db.seed
+
+      - name: Download the previous run's results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prev=$(gh run list --workflow alerts-eval.yml --status completed --limit 20 \
+                   --json databaseId -q "[.[] | select(.databaseId != ${{ github.run_id }})][0].databaseId")
+          if [ -n "$prev" ] && gh run download "$prev" --name alerts-eval --dir previous; then
+            echo "Comparing with run $prev"
+          else
+            echo "No previous results; this run sets the first baseline."
+          fi
+
+      - name: Run the alert eval
+        run: python -m evals.alerts_eval --out results --previous previous/summary.json
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alerts-eval
+          path: results/
+          retention-days: 90
+          if-no-files-found: ignore

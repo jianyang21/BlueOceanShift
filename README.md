@@ -15,7 +15,8 @@ rbac/              shared permission gate - every workflow calls rbac.authorize(
 db/                connection.py, schema.sql, seed.py        python -m db.seed
 data/synthetic/    synthetic Paytm UPI history + live replay  python -m data.synthetic.generate --reset
 workers/           alert_runner: fires saved alerts           python -m workers.alert_runner
-evals/             LLM eval sets + runner                     python -m evals.run finance|alerts|classifier
+evals/             LLM eval sets + runners                    python -m evals.run finance|alerts|classifier
+                                                              python -m evals.alerts_eval (daily, see Tests)
 tests/             pytest
 ```
 
@@ -87,6 +88,7 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `SARVAM_LLM_URL` | optional | Chat Completions base URL (default `https://api.sarvam.ai/v1`) |
 | `LLM_RATE_LIMIT` | optional | LLM calls allowed per window, across all processes (default 120) |
 | `LLM_RATE_WINDOW` | optional | That window in seconds (default 60) |
+| `EVAL_JUDGE_MODEL` | alert eval | Sarvam model that judges clarifying questions (default `sarvam-105b`) |
 | `SARVAM_STT_MODEL` | optional | Sarvam speech-to-text model (default `saaras:v4`) |
 | `SARVAM_STT_MODE` | optional | `translate` (default: English text), `transcribe`, `codemix`, `translit` or `verbatim` |
 | `STT_RATE_LIMIT` | optional | Voice-note transcriptions allowed per window, across all processes (default 10) |
@@ -180,6 +182,35 @@ Integration/LLM tests skip themselves if Docker or the Sarvam key isn't availabl
 
 CI (`.github/workflows/tests.yml`) runs the setup steps above and `pytest -m "not llm"` on every push and
 pull request. It fails, rather than skipping, if Postgres or Redis doesn't come up. LLM tests only run locally.
+
+### Alert workflow eval (every morning)
+
+`python -m evals.alerts_eval` measures how well the alert workflow reads messages and where it breaks, using
+[DeepEval](https://github.com/confident-ai/deepeval) on the real pipeline (Sarvam + RBAC + Postgres):
+
+- `evals/alerts.jsonl`: messages (English and Tanglish) with the fields the extraction should give, down to
+  the rule (metric, item, operator, value, time, days).
+- `evals/alerts_e2e.jsonl`: `process_alert` as seeded roles: created, denied or asked, and the scope.
+- Missing-detail cases (`"clarify"`) also get their clarifying question scored by an LLM judge (GEval,
+  `EVAL_JUDGE_MODEL`).
+
+Every check belongs to a pipeline stage (LLM call, intent, routing, rule details, RBAC + save, clarifying
+question). The report gives the pass rate per stage, the stage each failing case first broke at, accuracy per
+field and per slice (language, alert type), latency and repair retries, and every failure with expected vs
+got. It writes `summary.json`, `report.md` and `cases.jsonl` to `evals/results/alerts/` (gitignored).
+
+```bash
+python -m evals.alerts_eval                          # needs SARVAM_API_KEY and the "not llm" test setup
+python -m evals.alerts_eval --only extraction --no-judge   # LLM extraction only, no database
+python -m evals.alerts_eval --previous old/summary.json    # adds "vs previous" and the drop check
+```
+
+`.github/workflows/alerts-eval.yml` runs it at 07:00 IST every day (and from the Actions tab), compares
+with the previous run, puts the report in the job summary and keeps the files as an artifact. It needs the
+`SARVAM_API_KEY` repository secret. The run fails when a limit in `evals/alerts_eval/thresholds.json` isn't
+met: a stage or the overall rate below its minimum, or overall accuracy down more than 10 points since the
+previous run. Results vary by about ±3 cases between runs even at temperature 0, so the limits leave room for
+that.
 
 ## RBAC in one minute
 

@@ -1,0 +1,13 @@
+{"id": "e2e-inv-mgr-team", "as": "mega_inv_manager", "text": "alert my whole team when Maggi stock goes below 20", "lang": "en", "expected": {"status": "created", "scope": "department"}}
+{"id": "e2e-inv-staff-everyone", "as": "mega_inv_staff", "text": "notify everyone when Maggi stock goes below 20", "lang": "en", "expected": {"status": "created", "scope": "personal"}}
+{"id": "e2e-owner-everyone", "as": "mega_owner", "text": "send everyone the sales report every day at 10 PM", "lang": "en", "expected": {"status": "created", "scope": "business"}}
+{"id": "e2e-fin-mgr-advisory", "as": "mega_fin_manager", "text": "warn me if sales are slipping", "lang": "en", "expected": {"status": "created", "scope": "personal"}}
+{"id": "e2e-fin-mgr-team-ta", "as": "mega_fin_manager", "text": "sales kammi aana ellarukkum sollu", "lang": "tanglish", "expected": {"status": "created", "scope": "department"}}
+{"id": "e2e-staff-general", "as": "kirana_staff_inv", "text": "remind me to call my mother at 6pm today", "lang": "en", "expected": {"status": "created", "scope": "personal"}}
+{"id": "e2e-inv-staff-finance", "as": "mega_inv_staff", "text": "send me sales every day at 10 PM", "lang": "en", "expected": {"status": "denied", "scope": null}}
+{"id": "e2e-fin-staff-inventory", "as": "mega_fin_staff", "text": "alert me when Maggi stock goes below 20", "lang": "en", "expected": {"status": "denied", "scope": null}}
+{"id": "e2e-unknown-number", "as": "unknown", "text": "tell me when Maggi stock goes below 20", "lang": "en", "expected": {"status": "denied", "scope": null}}
+{"id": "e2e-expired-helper", "as": "mega_expired_helper", "text": "alert me when Maggi stock goes below 20", "lang": "en", "expected": {"status": "denied", "scope": null}}
+{"id": "e2e-not-alert", "as": "mega_owner", "text": "what is my balance", "lang": "en", "expected": {"status": "not_alert", "scope": null}}
+{"id": "e2e-missing-number", "as": "mega_owner", "text": "alert me when Maggi stock goes below", "lang": "en", "expected": {"status": "needs_clarification", "scope": null}}
+{"id": "e2e-unwatchable-metric", "as": "mega_owner", "text": "tell me if footfall goes above 100", "lang": "en", "expected": {"status": "needs_clarification", "scope": null}}

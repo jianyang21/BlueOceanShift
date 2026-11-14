@@ -46,11 +46,13 @@ def _reasoning() -> dict:
     return {"reasoning_effort": REASONING}
 
 
-def chat_json(messages: list[dict], client_: Optional[OpenAI] = None) -> str:
-    """One JSON-mode completion at temperature 0; returns the message text ("" if empty)."""
+def chat_json(messages: list[dict], client_: Optional[OpenAI] = None, model: Optional[str] = None) -> str:
+    """One JSON-mode completion at temperature 0; returns the message text ("" if empty).
+    `model` overrides SARVAM_LLM_MODEL for this call (the evals' judge uses a different model)."""
     LIMITER.acquire(timeout=WAIT_SECONDS)
     resp = (client_ or client()).chat.completions.create(
-        model=MODEL, messages=messages, response_format={"type": "json_object"}, temperature=0, **_reasoning())
+        model=model or MODEL, messages=messages, response_format={"type": "json_object"}, temperature=0,
+        **_reasoning())
     return resp.choices[0].message.content or ""
 
 

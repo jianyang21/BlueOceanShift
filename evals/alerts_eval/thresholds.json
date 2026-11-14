@@ -1,0 +1,13 @@
+{
+  "min_overall": 0.8,
+  "min_stage": {
+    "error": 0.95,
+    "intent": 0.9,
+    "routing": 0.8,
+    "rule": 0.8,
+    "outcome": 0.85,
+    "clarification": 0.25
+  },
+  "max_drop": 0.1,
+  "max_latency_p95_s": 10
+}

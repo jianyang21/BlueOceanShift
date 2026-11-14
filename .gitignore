@@ -25,3 +25,7 @@ Thumbs.db
 desktop.ini
 .DS_Store
 docker-compose.yml
+
+# Eval run outputs (python -m evals.alerts_eval) and DeepEval local state
+evals/results/
+.deepeval/

@@ -1,0 +1,2 @@
+# Extra packages for the eval runners (python -m evals.alerts_eval); not needed by the app or its tests.
+deepeval==4.3.4
