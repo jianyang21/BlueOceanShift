@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -38,26 +39,35 @@ load_dotenv()
 
 DEFAULT_TZ = os.getenv("ALERT_TZ", "Asia/Kolkata")
 MAX_ATTEMPTS = 2  # first try + one repair round with the validation error
+# Metrics whose domain is fixed (product fields vs the bank). Sales is left to the model: an item's sales can be
+# the inventory team's business.
+METRIC_DOMAIN = {"stock": "inventory", "price": "inventory", "cost": "inventory", "balance": "finance"}
 
 SYSTEM_PROMPT = """You convert a business user's chat message into an alert rule.
 
 There are exactly three alert types:
 1. "threshold"  - fires when a live value crosses a number.
    e.g. "tell me when Maggi stock goes below 20" -> metric=stock, entity=maggi, operator=lt, value=20
-   metric must be one of: stock, price (selling price), cost (purchase price), sales (today's sales; with an
-   entity = that item's quantity sold today), balance (bank balance).
+   metric is one of: stock, price (selling price), cost (purchase price), sales (today's sales; with an
+   entity = that item's quantity sold today), balance (bank balance) - when the user means one of those.
+   If they mean something else (footfall, customers, electricity units...), write their own word as the
+   metric. Never swap in a different metric.
    e.g. "alert me if today's sales cross 50000" -> metric=sales, entity=null, operator=gt, value=50000
    e.g. "tell me if bank balance drops below 10000" -> metric=balance, entity=null, operator=lt, value=10000
 2. "scheduled"  - fires on the clock (a recurring report or a one-time reminder).
    e.g. "send me sales every day at 10 PM" -> action=report, subject=sales, frequency=daily, time_of_day=22:00
    e.g. "remind me tomorrow at 3pm to pay the supplier" -> action=reminder, frequency=once, run_at=<ISO datetime>
+   It needs a "when" from the user: once = a date and time, daily = a time, weekly = the day(s) and a time,
+   monthly = the date and a time. If the message doesn't say it, set rule=null and ask for it.
 3. "advisory"   - fires on a fuzzy pattern/trend over time, with no exact number.
    e.g. "warn me if sales are slipping" -> metric=sales, pattern=declining
    e.g. "let me know if Maggi sales are dropping" -> metric=sales, entity=maggi, pattern=declining
    e.g. "tell me if UPI payments look unusual" -> metric=collections, pattern=anomaly
    e.g. "warn me if rice stock is running down faster" -> metric=stock, entity=rice, pattern=declining
-   metric must be one of: sales (billed sales; with an entity = that item's quantity sold), collections
-   (UPI money received), failed_payments (failed UPI payments), stock (needs an entity).
+   metric is one of: sales (billed sales; with an entity = that item's quantity sold), collections
+   (UPI money received), failed_payments (failed UPI payments), stock (needs an entity) - when the user
+   means one of those. If they mean something else (expenses, purchases...), write their own word as the
+   metric; never swap in a different one.
 
 Rules:
 - Output ONLY a JSON object that matches the JSON Schema below. No prose, no markdown.
@@ -65,13 +75,22 @@ Rules:
 - Never invent numbers, times or items the user did not state. If something required is
   missing (e.g. no threshold value, no time), set rule=null and put a short question in "clarification".
 - If the message is not an alert/reminder request at all, set is_alert=false and rule=null.
+- Tamil/Tanglish words: keela/keezha pona = goes below, mela pona/thaandina = goes above, sollu/sollunga =
+  tell me, ellarukkum = everyone, kammi aana/kammi aagitte = getting low (a trend), remind pannu = remind me,
+  anuppu = send, dhinamum = every day, vilai/rate = price, naalai = tomorrow, kaalai = morning,
+  rathiri = night, mani = o'clock.
+  "paruppu keezha pona enakku sollunga" (goes below, no number) = threshold with the number missing: ask.
+  "paal stock kammi aagitte irukka nu paathu sollu" (keeps getting low, no number) = advisory,
+  metric=stock, entity=paal, pattern=declining.
 - Resolve relative dates ("tomorrow", "next Monday") using the current time given below.
 - Leave "cron" null; the server computes it.
-- "domain": what the alert is about. Stock/goods/shipments = inventory; sales/payments/invoices/
-  expenses/balance = finance; anything else (e.g. "remind me to call mom") = general.
+- "domain": what the alert is about. Stock/goods/shipments and an item's price or cost = inventory;
+  sales/payments/invoices/expenses/balance = finance; anything else (e.g. "remind me to call mom") = general.
 - "audience": "everyone" only when the user clearly asks for others to get it too
-  ("for everyone", "alert my team", "notify all staff"). If unsure, "me".
+  ("for everyone", "my team", "the team", "the whole team", "all staff", "ellarukkum"). If unsure, "me".
 - "visible_to": only other people explicitly named to also receive the alert. Never include the user ("me").
+- "clarification": one short, plain question a shopkeeper can answer, e.g. "Below what quantity of paruppu
+  should I alert you?" (no unit the user didn't say). When you ask a question, set rule=null.
 
 JSON Schema:
 {schema}
@@ -108,6 +127,9 @@ def extract_alert(text: str, client: Optional[OpenAI] = None, tz: str = DEFAULT_
         try:
             extraction = AlertExtraction.model_validate_json(raw)
         except ValidationError as e:
+            asked = _ask_for_missing_when(raw)
+            if asked is not None:  # a reminder/report with no time: ask, don't make the model invent one
+                return asked
             last_err = e
             messages += [
                 {"role": "assistant", "content": raw},
@@ -120,9 +142,95 @@ def extract_alert(text: str, client: Optional[OpenAI] = None, tz: str = DEFAULT_
         # Claims to be an alert but has nothing to save -> ask for detail.
         if extraction.is_alert and extraction.rule is None and not extraction.clarification:
             extraction.clarification = "Could you give a bit more detail about the alert you want?"
-        return extraction
+        return _settle(extraction, text)
 
     raise ValueError(f"LLM did not return a valid alert rule after {MAX_ATTEMPTS} attempts: {last_err}")
+
+
+# What the user must say for each kind of schedule, and an example of saying it.
+_WHEN_NEEDS = {
+    "once": (("run_at",), "the date and time", '"remind me tomorrow at 9 am to pay rent"'),
+    "daily": (("time_of_day",), "the time", '"every day at 9 pm"'),
+    "weekly": (("days_of_week", "time_of_day"), "the day of the week and the time", '"every Monday at 9 pm"'),
+    "monthly": (("day_of_month", "time_of_day"), "the date and the time", '"on the 1st of every month at 10 am"'),
+}
+# Any of these in the message means the user said when (a number, or a time-of-day word, English or Tamil).
+_SAYS_WHEN = re.compile(
+    r"\d|\b(morning|evening|night|tonight|noon|afternoon|midnight|kaa?lai\w*|maalai|saa?yangalam|ra+thiri|"
+    r"iravu|madhiyam|mani\w*|o'?clock)\b", re.IGNORECASE)
+
+
+_NUMBER = re.compile(r"(\d+(?:\.\d+)?)(?:\s*(k|thousand|l|lakhs?|lacs?|cr|crores?)\b)?", re.IGNORECASE)
+_SCALE = {"k": 1e3, "thousand": 1e3, "l": 1e5, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5,
+          "cr": 1e7, "crore": 1e7, "crores": 1e7}
+
+
+def numbers_in(text: str) -> set[float]:
+    """Every number written in the message: '50,000' and '1,00,000' whole, '10k' = 10000, '1.5 lakh' = 150000."""
+    found = set()
+    for n, unit in _NUMBER.findall(re.sub(r"(?<=\d),(?=\d)", "", text)):
+        found.add(float(n))
+        if unit:
+            found.add(float(n) * _SCALE[unit.lower()])
+    return found
+
+
+def _when_question(action: Optional[str], frequency: str) -> str:
+    _, what, example = _WHEN_NEEDS.get(frequency, _WHEN_NEEDS["once"])
+    thing = "send this report" if action == "report" else "remind you"
+    return f"When should I {thing}? Please send the request again with {what}, e.g. {example}."
+
+
+def _ask_for_missing_when(raw: str) -> Optional[AlertExtraction]:
+    """The model's JSON failed only because a schedule has no time/day/date: the clarifying question for it,
+    else None (a real formatting problem, which the repair retry handles)."""
+    try:
+        data = json.loads(raw)
+        rule = data.get("rule") or {}
+        needs = _WHEN_NEEDS[rule.get("frequency")][0]
+    except (ValueError, AttributeError, KeyError, TypeError):
+        return None
+    if rule.get("alert_type") != "scheduled" or all(rule.get(k) for k in needs):
+        return None
+    try:
+        return AlertExtraction(is_alert=True, domain=data.get("domain") or "general",
+                               audience=data.get("audience") or "me", rule=None,
+                               clarification=_when_question(rule.get("action"), rule["frequency"]))
+    except ValidationError:
+        return None
+
+
+def _settle(extraction: AlertExtraction, text: str) -> AlertExtraction:
+    """Checks the model can't be trusted with:
+    - a rule that comes with a question: the model wasn't sure, so ask rather than save its guess;
+    - a schedule the user gave no time for ("remind me to pay the bill"): the model makes one up, so ask;
+    - a threshold number that isn't in the message ("Maggi stock goes below" -> 0): ask for it;
+    - the domain of a metric we know (price and cost are product fields, so inventory): from the metric,
+      not the model's guess, so the RBAC check doesn't depend on wording."""
+    rule = extraction.rule
+    if rule is None:
+        return extraction
+    if extraction.clarification:
+        extraction.rule = None
+        return extraction
+    if isinstance(rule, ScheduledRule) and not _SAYS_WHEN.search(text):
+        extraction.rule = None
+        extraction.clarification = _when_question(rule.action, rule.frequency.value)
+        return extraction
+    if rule.alert_type == "threshold" and rule.value not in numbers_in(text):
+        extraction.rule = None
+        what = f"{rule.entity} {rule.metric}" if rule.entity else rule.metric
+        extraction.clarification = (f"At what number should I alert you about {what}? Please send it again "
+                                    f'with the number, e.g. "alert me when Maggi stock goes below 20".')
+        return extraction
+    if rule.alert_type in ("threshold", "advisory"):
+        from workflows.alerts.metrics import metric
+        mt = metric(rule.metric)
+        if mt is not None and mt.name in METRIC_DOMAIN:
+            extraction.domain = METRIC_DOMAIN[mt.name]
+        elif mt is not None and mt.name == "sales" and rule.alert_type == "advisory" and not rule.entity:
+            extraction.domain = "finance"  # the shop's sales trend is money; one item's sales is left to the model
+    return extraction
 
 
 # --------------------------------------------------------------------------- #

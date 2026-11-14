@@ -29,8 +29,9 @@ def _finance(text: str) -> dict:
 
 
 def _alerts(text: str) -> dict:
+    from evals.alerts_eval.__main__ import _with_run_at  # the fuller alert eval: python -m evals.alerts_eval
     from workflows.alerts.extractor import extract_alert
-    return extract_alert(text).model_dump(mode="json")
+    return _with_run_at(extract_alert(text).model_dump(mode="json"))
 
 
 def _classifier(text: str) -> dict:
