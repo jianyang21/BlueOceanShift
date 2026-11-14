@@ -21,7 +21,7 @@ pytestmark_int = pytest.mark.integration
 KIRANA, BAKERY = "M001", "M002"
 KIRANA_OWNER_ID, KIRANA_OWNER = "E001", "919840112233"
 KIRANA_STAFF_ID, KIRANA_STAFF = "E002", "919790045512"
-TODAY = dt.date(2026, 11, 14)          # after the demo data ends (31 Oct): reports fall back to the last data day
+# No fixed dates: the shop data may end on 31 Oct 2026 (as shipped) or today (after `python -m data.unify`).
 
 
 @pytest.fixture
@@ -35,10 +35,11 @@ def shop_data(seeded_db):
 def test_month_totals_match_the_bills(shop_data):
     from workflows.inventory import report
     from workflows.inventory.store import db
-    r = report.build(KIRANA, "month", TODAY)
-    assert r["period"]["start"] == "2026-10-01" and r["period"]["end"] == "2026-11-01"
+    p = report.period(KIRANA, "month")
+    r = report.build(KIRANA, "month")
+    assert r["period"]["start"] == p.start.isoformat() == p.start.replace(day=1).isoformat()
     total = db().execute("SELECT sum(si.amount) FROM sale_items si JOIN sales s USING (sale_id) WHERE s.merchant_id=%s "
-                         "AND s.status='completed' AND s.ts >= '2026-10-01' AND s.ts < '2026-11-01'", (KIRANA,)).fetchone()[0]
+                         "AND s.status='completed' AND s.ts >= %s AND s.ts < %s", (KIRANA, p.start, p.end)).fetchone()[0]
     assert abs(r["totals"]["revenue"] - float(total)) <= 1
     assert 0 < r["totals"]["earned"] < r["totals"]["revenue"]
     assert len(r["top_earned"]) == 5 and r["top_earned"][0]["earned"] >= r["top_earned"][-1]["earned"]
@@ -47,7 +48,7 @@ def test_month_totals_match_the_bills(shop_data):
 @pytestmark_int
 def test_made_in_house_items_show_sales_only(shop_data):
     from workflows.inventory import report
-    r = report.build(BAKERY, "week", TODAY)
+    r = report.build(BAKERY, "week")
     own = [x for x in r["top_sold"] if report._made_in_house(BAKERY, x["sku"])]
     assert own and all(x["earned"] is None for x in own)
     assert "things you make yourself show sales only" in r["insights"][0]["text"]
@@ -56,8 +57,8 @@ def test_made_in_house_items_show_sales_only(shop_data):
 @pytestmark_int
 def test_message_has_at_most_five_points_and_the_link(shop_data):
     from workflows.inventory import report
-    text = report.message(KIRANA, "https://bot/d/abc", "week", TODAY)
-    assert text.startswith("📊 Sri Murugan Stores – 25 Oct - 31 Oct 2026")
+    text = report.message(KIRANA, "https://bot/d/abc", "week")
+    assert text.startswith(f"📊 Sri Murugan Stores – {report.period(KIRANA, 'week').label}")
     assert "5️⃣" in text and "6️⃣" not in text and text.rstrip().endswith("https://bot/d/abc")
 
 
