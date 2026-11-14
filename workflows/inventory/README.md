@@ -129,3 +129,27 @@ pytest tests/test_inventory_flow.py         # Postgres + Redis + shop data; neve
 
 The flow tests generate their own bill images and put their "reads" in the cache. They put every stock
 quantity back and delete every row they create.
+
+## Eval: how accurate is it, and where does it break?
+
+```bash
+python -m evals.inventory_eval                    # 130 cases: stock questions, search, 44 bill photos, 9 role flows
+python -m evals.inventory_eval --sets heldout     # 40 messages never used to fix anything: the number to quote
+```
+
+Every case runs the real code and is checked stage by stage (read -> quantities -> product -> questions -> save,
+and route -> question type -> products -> numbers -> access for messages); the report shows the first stage that
+broke, splits by bill type, shop, language and tuned-on vs unseen bills, and fails below `thresholds.json`.
+No Gemini calls: the pack in `evals/inventory_bills/` replays the readings (`--live` reads the photos again).
+Needs the shop dataset loaded (setup_db), so it runs locally, not in CI yet.
+
+Results on 14 Nov 2026, on data never used for tuning:
+
+| | |
+|---|---|
+| Bill lines fully right (65 unseen bills, 254 lines) | 98.8% (product 99.2%, qty 99.2%, amount 99.6%) |
+| Wrong bill lines saved without asking | 1 of 254 |
+| Questions per bill for a new shop | 0.2 |
+| Bill flow as real roles (save / duplicate / CANCEL / UNDO / refused) | 9 of 9, database left unchanged |
+| Stock questions, fresh messages | 26 of 30; stock figures in replies match the database 100% |
+| Search, fresh queries / every product 5 ways | 9 of 10 / 948 of 948 |

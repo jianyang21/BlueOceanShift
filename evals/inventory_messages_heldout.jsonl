@@ -1,0 +1,40 @@
+{"id": "h-item-sugar-tg", "shop": "M001", "as": "staff", "text": "sakkarai evvalavu irukku", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Sugar"]}}
+{"id": "h-item-ginger", "shop": "M001", "as": "owner", "text": "ginger stock?", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Ginger"]}}
+{"id": "h-item-maggi-unknown", "shop": "M001", "as": "owner", "text": "maggi stock", "lang": "en", "expected": {"route": "inventory", "kind": "unknown_item"}}
+{"id": "h-item-tea", "shop": "M001", "as": "staff", "text": "red label tea left?", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Red Label Tea 250g"]}}
+{"id": "h-item-ghee-tg", "shop": "M001", "as": "owner", "text": "nei irukka", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Aavin Ghee 200ml"]}}
+{"id": "h-item-ta-tomato", "shop": "M001", "as": "staff", "text": "தக்காளி இருப்பு", "lang": "ta", "expected": {"route": "inventory", "kind": "item", "items": ["Tomato"]}}
+{"id": "h-item-two-tg", "shop": "M001", "as": "owner", "text": "puli and kadugu stock", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Tamarind", "Mustard"]}}
+{"id": "h-item-soap-family", "shop": "M001", "as": "owner", "text": "soap stock", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items_include": ["Lifebuoy Soap 100g", "Lux Soap 100g", "Hamam Soap 100g"]}}
+{"id": "h-item-atta-5", "shop": "M001", "as": "owner", "text": "how many aashirvaad atta 5kg", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Aashirvaad Atta 5kg"]}}
+{"id": "h-item-curd-tg", "shop": "M001", "as": "staff", "text": "thayir evlo", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Aavin Curd 500g"]}}
+{"id": "h-bakery-cake", "shop": "M002", "as": "owner", "text": "plum cake stock", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Plum Cake 500g"]}}
+{"id": "h-bakery-sugar-ta", "shop": "M002", "as": "staff", "text": "சர்க்கரை எவ்வளவு இருக்கு", "lang": "ta", "expected": {"route": "inventory", "kind": "item", "items": ["Sugar"]}}
+{"id": "h-bakery-yeast", "shop": "M002", "as": "staff", "text": "yeast iruka", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Yeast"]}}
+{"id": "h-bakery-butter", "shop": "M002", "as": "owner", "text": "vennai stock", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items_include": ["Butter (Amul)"]}}
+{"id": "h-bakery-mysorepak", "shop": "M002", "as": "owner", "text": "mysore pak left", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Mysore Pak 250g"]}}
+{"id": "h-pharma-crocin", "shop": "M003", "as": "staff", "text": "crocin evlo irukku", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Crocin Advance (15 tab)"]}}
+{"id": "h-pharma-insulin", "shop": "M003", "as": "owner", "text": "huminsulin stock", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Huminsulin R 10ml"]}}
+{"id": "h-pharma-mask", "shop": "M003", "as": "staff", "text": "masks available?", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Surgical Mask (10 pc)"]}}
+{"id": "h-pharma-ta-dettol", "shop": "M003", "as": "staff", "text": "டெட்டால் இருக்கா", "lang": "ta", "expected": {"route": "inventory", "kind": "item", "items": ["Dettol Antiseptic 125ml"]}}
+{"id": "h-reorder-buy", "shop": "M002", "as": "owner", "text": "what do i need to buy", "lang": "en", "expected": {"route": "inventory", "kind": "reorder"}}
+{"id": "h-reorder-finishing", "shop": "M001", "as": "staff", "text": "what is finishing", "lang": "en", "expected": {"route": "inventory", "kind": "reorder"}}
+{"id": "h-reorder-ta", "shop": "M001", "as": "owner", "text": "என்ன தீர்ந்து போச்சு", "lang": "ta", "expected": {"route": "inventory", "kind": "reorder"}}
+{"id": "h-top-month", "shop": "M001", "as": "owner", "text": "which item sold the most this month", "lang": "en", "expected": {"route": "inventory", "kind": "top"}}
+{"id": "h-top-ta", "shop": "M002", "as": "owner", "text": "அதிகம் விற்ற பொருள்", "lang": "ta", "expected": {"route": "inventory", "kind": "top"}}
+{"id": "h-slow-tg", "shop": "M002", "as": "owner", "text": "which items are not selling", "lang": "en", "expected": {"route": "inventory", "kind": "slow"}}
+{"id": "h-report-staff", "shop": "M003", "as": "staff", "text": "dashboard", "lang": "en", "expected": {"route": "inventory", "kind": "report", "reply_has": "owner only", "reply_not": "/d/"}}
+{"id": "h-not-ours-sales", "shop": "M002", "as": "owner", "text": "how much sales today", "lang": "en", "expected": {"route": "other"}}
+{"id": "h-not-ours-alert", "shop": "M003", "as": "owner", "text": "alert me when dolo goes below 10", "lang": "en", "expected": {"route": "other"}}
+{"id": "h-not-ours-thanks", "shop": "M001", "as": "staff", "text": "ok thanks", "lang": "en", "expected": {"route": "other"}}
+{"id": "h-not-ours-bank", "shop": "M001", "as": "owner", "text": "what is my bank balance", "lang": "en", "expected": {"route": "other"}}
+{"id": "h-search-nei", "type": "search", "shop": "M001", "text": "nei", "lang": "tanglish", "expected": {"first": "Aavin Ghee 200ml"}}
+{"id": "h-search-kadugu", "type": "search", "shop": "M001", "text": "kadugu", "lang": "tanglish", "expected": {"first": "Mustard"}}
+{"id": "h-search-vengayam", "type": "search", "shop": "M001", "text": "vengayam", "lang": "tanglish", "expected": {"top": ["Onion", "Small Onion"]}}
+{"id": "h-search-typo-sunflwr", "type": "search", "shop": "M001", "text": "sunflwr oil", "lang": "en", "expected": {"top": ["Gold Winner Sunflower Oil 1L"]}}
+{"id": "h-search-bakery-bun", "type": "search", "shop": "M002", "text": "bun", "lang": "en", "expected": {"top": ["Sweet Bun", "Cream Bun"]}}
+{"id": "h-search-bakery-kaapi", "type": "search", "shop": "M002", "text": "kaapi", "lang": "tanglish", "expected": {"top": ["Filter Coffee", "Coffee Powder"]}}
+{"id": "h-search-pharma-irumal", "type": "search", "shop": "M003", "text": "irumal", "lang": "tanglish", "expected": {"top": ["Benadryl Cough Syrup 100ml"]}}
+{"id": "h-search-pharma-thyroid", "type": "search", "shop": "M003", "text": "thyroid", "lang": "en", "expected": {"first": "Thyronorm 50mcg (100 tab)"}}
+{"id": "h-search-pharma-vali", "type": "search", "shop": "M003", "text": "vali", "lang": "tanglish", "expected": {"top": ["Volini Spray 40g"]}}
+{"id": "h-search-pharma-ta-mask", "type": "search", "shop": "M003", "text": "மாஸ்க்", "lang": "ta", "expected": {"first": "Surgical Mask (10 pc)"}}
