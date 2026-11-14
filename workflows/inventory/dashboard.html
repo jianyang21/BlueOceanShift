@@ -108,12 +108,9 @@ input[type=search]{width:100%;font:inherit;padding:10px 12px;border:1px solid va
   </section>
 
   <section class="warn">
-    <h2>Money you're missing</h2>
-    <p class="hint">Sales lost because an item had run out, and money customers still owe you.</p>
-    <div class="big" id="lost-total"></div>
-    <div class="hint" id="lost-sub"></div>
-    <div class="rows" id="lost"></div>
-    <h2 style="margin-top:16px">Pending on khata</h2>
+    <h2>Pending on khata</h2>
+    <p class="hint">Money customers still owe you.</p>
+    <div class="big" id="khata-total"></div>
     <div class="rows" id="khata"></div>
   </section>
 
@@ -167,7 +164,7 @@ input[type=search]{width:100%;font:inherit;padding:10px 12px;border:1px solid va
 
   <section>
     <h2>Look up any item</h2>
-    <input type="search" id="q" placeholder="Type an item: rice, பூண்டு, milk…" autocomplete="off">
+    <input type="search" id="q" placeholder="Type any item: paal, பூண்டு, rice, muttai…" autocomplete="off">
     <div class="rows" id="found" style="margin-top:8px"></div>
   </section>
 
@@ -250,15 +247,12 @@ function render() {
   kpi(t.margin == null ? "–" : t.margin + "%", "Margin");
   kpi(num(t.bills), `Bills · avg ${inr(t.avg_bill)}`);
 
-  const L = rep.lost_sales;
-  $("lost-total").textContent = inr(L.total, false);
-  $("lost-sub").textContent = L.total ? `lost to stock-outs (${L.times} times a customer asked for something we didn't have)` : "No sales lost to stock-outs.";
-  rowsInto("lost", L.items.slice(0, 5), r => ({n: r.value, t: inr(r.value)}), r => `Asked for ${r.times} time${r.times > 1 ? "s" : ""} when out of stock`, null, true);
   const kh = rep.khata, kb = $("khata"); kb.replaceChildren();
+  $("khata-total").textContent = kh.customers ? inr(kh.total, false) : "";
   if (!kh.customers) kb.append(el("div", "empty", "Nobody owes you money."));
   else {
     rowsInto("khata", kh.top.slice(0, 5), r => ({n: r.balance, t: inr(r.balance)}), r => r.days != null ? `Last entry ${r.days} day${r.days === 1 ? "" : "s"} ago` : "", null, true);
-    kb.prepend(el("div", "hint", `${inr(kh.total, false)} from ${kh.customers} customer${kh.customers > 1 ? "s" : ""}. Largest:`));
+    kb.prepend(el("div", "hint", `from ${kh.customers} customer${kh.customers > 1 ? "s" : ""}. Largest:`));
   }
 
   renderTop();
@@ -340,7 +334,6 @@ async function openItem(sku) {
   if (it.stock) fact(`${num(it.stock.qty)} ${it.stock.unit}`, it.stock.days != null ? `in stock · about ${it.stock.days} days` : "in stock");
   fact(inr(yr.rev), "sold in 12 months");
   fact(it.made_in_house ? "–" : inr(yr.earned), it.made_in_house ? "made in-house: sales only" : "earned in 12 months");
-  fact(String(it.stockouts.times), "times asked for when out of stock");
   charts.item?.destroy();
   const ds = [{label: "Sales", data: it.months.map(m => m.revenue), backgroundColor: css("--bar2"), borderRadius: 4}];
   if (!it.made_in_house) ds.push({label: "Earned", data: it.months.map(m => m.earned), backgroundColor: css("--accent"), borderRadius: 4});
@@ -355,12 +348,26 @@ function closeItem() { $("sheetWrap").classList.remove("open"); }
 $("close").onclick = closeItem; $("scrim").onclick = closeItem;
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeItem(); });
 
+let searchTimer = null, searchSeq = 0;
 $("q").addEventListener("input", e => {
-  const q = e.target.value.trim().toLowerCase(), box = $("found"); box.replaceChildren();
-  if (q.length < 2 || !rep) return;
-  const hits = rep.items.filter(i => i.name.toLowerCase().includes(q) || (i.ta || "").includes(q)).slice(0, 8);
-  if (!hits.length) { box.append(el("div", "empty", "No item with that name.")); return; }
-  for (const i of hits) { const r = el("div", "row"); r.tabIndex = 0; r.append(el("div", "n", itemName(i)), el("div", "v", "›")); r.onclick = () => openItem(i.sku); r.onkeydown = e => { if (e.key === "Enter") openItem(i.sku); }; box.append(r); }
+  clearTimeout(searchTimer);
+  const q = e.target.value.trim(), box = $("found");
+  if (q.length < 2) { box.replaceChildren(); return; }
+  searchTimer = setTimeout(async () => {          // the server knows Tamil, Tanglish and spelling variants
+    const seq = ++searchSeq;
+    const r = await fetch(`${base}/api/search?q=${encodeURIComponent(q)}`);
+    if (seq !== searchSeq || !r.ok) return;        // a newer search started meanwhile
+    const hits = await r.json();
+    box.replaceChildren();
+    if (!hits.length) { box.append(el("div", "empty", `No item matching "${q}".`)); return; }
+    for (const i of hits) {
+      const row = el("div", "row"); row.tabIndex = 0; row.setAttribute("role", "button");
+      row.append(el("div", "n", itemName(i)), el("div", "v", "›"));
+      if (i.why && i.why.startsWith("means")) row.append(el("div", "meta", `"${q}" = ${i.why.slice(6)}`));
+      row.onclick = () => openItem(i.sku); row.onkeydown = ev => { if (ev.key === "Enter") openItem(i.sku); };
+      box.append(row);
+    }
+  }, 150);
 });
 
 for (const g of document.querySelectorAll(".toggle")) {

@@ -17,14 +17,21 @@ PULLI = "்"
 CONS = {"க": ("k", "g"), "ச": ("ch", "s"), "ட": ("t", "d"), "த": ("th", "dh"), "ப": ("p", "b"), "ற": ("tr", "r"),
         "ங": ("ng", "ng"), "ஞ": ("nj", "nj"), "ண": ("n", "n"), "ந": ("n", "n"), "ம": ("m", "m"), "ன": ("n", "n"),
         "ய": ("y", "y"), "ர": ("r", "r"), "ல": ("l", "l"), "வ": ("v", "v"), "ழ": ("zh", "zh"), "ள": ("l", "l"),
-        "ஜ": ("j", "j"), "ஷ": ("sh", "sh"), "ஸ": ("s", "s"), "ஹ": ("h", "h")}
+        "ஜ": ("j", "j"), "ஷ": ("sh", "sh"), "ஸ": ("s", "s"), "ஹ": ("h", "h"),
+        "": ("f", "f"), "": ("z", "z")}
+# ஃ (aytham) before ப / ஜ writes the sounds Tamil has no letter for: பஃப் = puff, ஃபிரை = fry, ஃஜ = z
+AYTHAM = {"ஃப": "", "ஃஜ": ""}
 NASAL = set("ஙஞணநமன")
 STOPS = set("கசடதபற")
 
 
 def tanglish(text: str) -> str:
     out = []
-    chars = list(text or "")
+    text = text or ""
+    for k, v in AYTHAM.items():
+        text = text.replace(k, v)
+    text = text.replace("ஃ", "")                                # any other aytham: no sound of its own
+    chars = list(text)
     prev_cons, prev_pulli, prev_vowel = None, False, False
     i = 0
     while i < len(chars):

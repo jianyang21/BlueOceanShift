@@ -177,17 +177,6 @@ def _row(m, sku, s):
             else round(s["earned"]), "margin": margin}
 
 
-def lost_sales(m: str, a: dt.date, b: dt.date) -> list[dict]:
-    rows = db().execute(
-        """SELECT e.sku, count(*), sum(e.qty_wanted), sum(e.qty_wanted * p.sell_price)
-           FROM stockout_events e JOIN products p USING (merchant_id, sku)
-           WHERE e.merchant_id=%s AND e.ts >= %s AND e.ts < %s GROUP BY e.sku ORDER BY 4 DESC NULLS LAST""",
-        (m, a, b)).fetchall()
-    return [{"sku": s, "name": load_catalog(m)[s].name if s in load_catalog(m) else s,
-             "ta": load_catalog(m)[s].tamil_name if s in load_catalog(m) else "",
-             "times": n, "qty": float(q or 0), "value": round(float(v or 0))} for s, n, q, v in rows]
-
-
 def daily(m: str, a: dt.date, b: dt.date) -> list[dict]:
     rows = db().execute(
         """SELECT d::date, coalesce(x.rev, 0), coalesce(x.bills, 0), c.festival
@@ -256,7 +245,6 @@ def build(m: str, kind: str = "week", today: dt.date | None = None) -> dict:
         if d < 0 and -d >= 0.2 * before["earned"]:
             drops.append({**_row(m, sku, s), "before": round(before["earned"]), "change": round(d)})
     drops.sort(key=lambda r: r["change"])
-    lost = lost_sales(m, p.start, p.end)
     hm = heatmap(m, p.start, p.end)
     dl = daily(m, p.start, p.end)
     rep = {
@@ -278,7 +266,6 @@ def build(m: str, kind: str = "week", today: dt.date | None = None) -> dict:
         "least_sold": sorted(rows, key=lambda r: (r["revenue"], r["name"]))[:TOP_N],
         "least_earned": sorted([r for r in with_cost if r["revenue"] > 0], key=lambda r: r["earned"])[:TOP_N],
         "busy_thin": busy_thin, "earning_drops": drops[:TOP_N],
-        "lost_sales": {"total": sum(x["value"] for x in lost), "times": sum(x["times"] for x in lost), "items": lost[:8]},
         "daily": dl, "heatmap": hm, "pay_mix": pay_mix(m, p.start, p.end),
         "khata": khata(m, p.end - dt.timedelta(days=1)),
         "items": [{"sku": r["sku"], "name": r["name"], "ta": r["ta"]} for r in rows],
@@ -300,10 +287,6 @@ def _hours(cells) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def _made_in_house_by_name(rep: dict, sku: str) -> bool:
-    return _made_in_house(rep["merchant_id"], sku)
-
-
 def insights(rep: dict) -> list[dict]:
     """The 4-5 most useful facts, each a plain sentence + (optional) what to do. Only facts that apply."""
     t, out = rep["totals"], []
@@ -323,14 +306,6 @@ def insights(rep: dict) -> list[dict]:
     fests = rep.get("festivals") if rep["period"]["days"] <= 31 else []      # a year has all of them: not news
     fest = f" Festival time: {', '.join(fests[:2])}." if fests else ""
     out.append({"key": "totals", "text": f"Sales {inr(t['revenue'])}{earned}.{trend}{fest}", "action": None})
-    lost = rep["lost_sales"]
-    if lost["total"] >= 500 and lost["items"]:
-        top = lost["items"][0]
-        made = _made_in_house_by_name(rep, top["sku"])
-        out.append({"key": "lost", "text": f"You lost about {inr(lost['total'])} of sales because items ran out. "
-                                           f"Biggest: {top['name']}, {inr(top['value'])} "
-                                           f"(asked for {top['times']} times when out of stock).",
-                    "action": f"Make more {top['name']}." if made else f"Order {top['name']} earlier."})
     if rep["top_earned"] and rep["top_earned"][0]["earned"]:
         best = rep["top_earned"][0]
         text = f"Best earner: {best['name']}, {inr(best['earned'])} earned."
@@ -353,7 +328,7 @@ def insights(rep: dict) -> list[dict]:
         out.append({"key": "khata", "text": f"{inr(k['total'])} is pending on khata from {k['customers']} "
                                             f"customer{'s' if k['customers'] != 1 else ''}.",
                     "action": "Follow up with the oldest dues."})
-    order = ["totals", "lost", "earner", "drop", "khata", "busy"]
+    order = ["totals", "earner", "drop", "khata", "busy"]
     out.sort(key=lambda i: order.index(i["key"]) if i["key"] in order else 99)
     return out[:5]
 
@@ -388,14 +363,10 @@ def item_detail(m: str, sku: str, today: dt.date | None = None) -> dict | None:
         a = b
     inv = db().execute("SELECT qty_on_hand, unit, days_of_cover, status FROM inventory WHERE merchant_id=%s AND sku=%s",
                        (m, sku)).fetchone()
-    outs = db().execute("""SELECT count(*), coalesce(sum(qty_wanted), 0) FROM stockout_events
-                           WHERE merchant_id=%s AND sku=%s AND ts >= %s AND ts < %s""",
-                        (m, sku, first, end)).fetchone()
     prices = db().execute("SELECT effective_from, sell_price, landed_cost FROM price_history WHERE merchant_id=%s "
                           "AND sku=%s ORDER BY effective_from", (m, sku)).fetchall()
     p = cat[sku]
     return {"sku": sku, "name": p.name, "ta": p.tamil_name, "unit": p.unit, "made_in_house": _made_in_house(m, sku),
             "months": months,
             "stock": None if not inv else {"qty": _f(inv[0]), "unit": inv[1], "days": _f(inv[2]), "status": inv[3]},
-            "stockouts": {"times": outs[0], "qty": float(outs[1])},
             "prices": [{"from": d.isoformat(), "sell": _f(s), "cost": _f(c)} for d, s, c in prices]}

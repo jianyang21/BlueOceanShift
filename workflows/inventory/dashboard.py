@@ -6,6 +6,7 @@
     GET /d/<token>                        the page (dashboard.html)
     GET /d/<token>/api/report?period=     week | month | quarter | year  (report.build)
     GET /d/<token>/api/item/<sku>         one item over 12 months       (report.item_detail)
+    GET /d/<token>/api/search?q=          find items: English, Tamil, Tanglish (search.search)
 
 A token is "<base64 json {b, u, e}>.<hmac>" signed with the secret in dashboard_secret. Every request checks
 the signature, the expiry, and that the person is STILL an active owner of that shop (so removing an owner
@@ -27,7 +28,7 @@ from pathlib import Path
 
 from flask import Blueprint, Response, abort, jsonify, request
 
-from workflows.inventory import report
+from workflows.inventory import report, search
 from workflows.inventory.store import db
 
 LINK_DAYS = 8                    # a week's report link stays valid until the next one arrives
@@ -138,3 +139,9 @@ def api_item(token: str, sku: str):
     if detail is None:
         abort(404)
     return jsonify(detail)
+
+
+@bp.get("/d/<token>/api/search")
+def api_search(token: str):
+    m, _ = _who(token)
+    return jsonify(search.search(m, request.args.get("q", "")[:60]))

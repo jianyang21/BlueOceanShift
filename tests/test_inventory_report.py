@@ -51,9 +51,6 @@ def test_made_in_house_items_show_sales_only(shop_data):
     own = [x for x in r["top_sold"] if report._made_in_house(BAKERY, x["sku"])]
     assert own and all(x["earned"] is None for x in own)
     assert "things you make yourself show sales only" in r["insights"][0]["text"]
-    lost = next((i for i in r["insights"] if i["key"] == "lost"), None)
-    if lost and report._made_in_house(BAKERY, r["lost_sales"]["items"][0]["sku"]):
-        assert lost["action"].startswith("Make more")
 
 
 @pytestmark_int
