@@ -119,12 +119,13 @@ class ScheduledRule(_Base):
 
 
 # --------------------------------------------------------------------------- #
-# Advisory: "warn me if sales are slipping"  -> nightly batch job + LLM
+# Advisory: "warn me if sales are slipping"  -> nightly check (workers/alert_runner.py, workflows/alerts/advisory.py)
 # --------------------------------------------------------------------------- #
 class AdvisoryRule(_Base):
     alert_type: Literal["advisory"] = "advisory"
-    metric: str = Field(description="Metric to watch for a pattern, e.g. 'sales', 'stock', 'expenses'.")
-    entity: Optional[str] = Field(None, description="Optional item/account scope. Null = whole business.")
+    metric: str = Field(description="Metric to watch for a pattern: 'sales' (bills), 'collections' (UPI money "
+                        "received), 'failed_payments', or 'stock' (needs an entity).")
+    entity: Optional[str] = Field(None, description="Optional item scope, e.g. 'maggi'. Null = whole business.")
     pattern: Literal["declining", "increasing", "anomaly", "volatile"] = Field(
         description="Trend to detect. 'slipping/dropping' = declining; 'spiking/rising' = increasing; "
         "'unusual/weird' = anomaly; 'fluctuating' = volatile."
