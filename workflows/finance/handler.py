@@ -97,6 +97,19 @@ def answer(q: FinanceQuery, business_id: str, now: datetime) -> str:
     return reply
 
 
+def answer_if_money_question(text: str, phone: str, now: Optional[datetime] = None) -> Optional[str]:
+    """For messages the classifier didn't file under finance: the reply if this is a money question after
+    all ("who are my top customers?"), else None. The RBAC check only runs when it is one."""
+    now = (now or datetime.now(TZ)).astimezone(TZ)
+    q = extract_finance_query(text, now)
+    if q.metric is None:
+        return None
+    decision = authorize(phone, Permission.FINANCE_VIEW)
+    if not decision:
+        return decision.reason
+    return answer(q, decision.business_id, now)
+
+
 def handle(text: str, phone: str, now: Optional[datetime] = None) -> str:
     decision = authorize(phone, Permission.FINANCE_VIEW)
     if not decision:

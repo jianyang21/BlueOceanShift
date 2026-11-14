@@ -33,6 +33,7 @@ from whatsapp.sender import send_text
 from whatsapp.voice import MAX_SECONDS, VoiceError, VoiceTooLong, transcribe_url
 from workflows.alerts import process_alert
 from workflows.finance import handle as finance_handle
+from workflows.finance.handler import answer_if_money_question as finance_if_money
 from workflows.alerts.notify import is_stop, stop_latest
 from workflows.team import handle_command as handle_team_command
 
@@ -124,7 +125,15 @@ def _inventory(text: str, phone: str) -> str:
 
 
 def _fallback(text: str, phone: str) -> str:
-    return HELP_REPLY
+    # The classifier sometimes files money questions under Fallback ("who are my top customers?", Tanglish
+    # like "nethu evlo vandhuchu?"), so ask the finance reader once more before sending the help text.
+    # Costs one Groq call on real fallbacks; any error there just means the help text.
+    try:
+        reply = finance_if_money(text, phone)
+    except Exception:
+        log.exception("finance check on a Fallback message failed")
+        reply = None
+    return reply or HELP_REPLY
 
 
 HANDLERS: dict[str, Callable[[str, str], str]] = {
