@@ -130,6 +130,25 @@ pytest tests/test_inventory_flow.py         # Postgres + Redis + shop data; neve
 The flow tests generate their own bill images and put their "reads" in the cache. They put every stock
 quantity back and delete every row they create.
 
+## When a bill photo fails (network / Gemini): kept and retried
+
+Normal photos are handled exactly as before. Only when reading one fails (`photo_retry.py`):
+
+1. the photo goes to **Supabase Storage** (`bill-photos/<sender>/<date>/<sha256>.jpg`, private bucket created on
+   first use) and a row to `photo_retry` (our Postgres; the table creates itself). The sender gets *"Got your bill
+   photo, I'll process it in a few minutes. No need to send it again."*
+2. every few minutes the same `bill_flow.process_bill` runs on it again and the sender gets the usual reply
+   (saved / a question), marked with when they sent it. Still failing: retried after 5, 10, 15 ... min; after 6
+   tries they are asked to send it again. Locally a thread does this; on Render, `/tasks/tick` does (the bridge
+   adds the job to `workers.jobs.run_due` without editing it).
+
+Only photos go to Supabase; no table moves. Without `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` the photo is kept on
+the server's disk instead (fine locally, lost on a Render restart).
+
+Supabase setup (free tier): supabase.com -> New project -> Project Settings -> API: copy the Project URL into
+`SUPABASE_URL` and the `service_role` key into `SUPABASE_SERVICE_KEY` (in `.env`, or Render's environment). That's
+all: the bucket is created by the bot. Free projects pause after a week with no use; open the dashboard to wake it.
+
 ## Eval: how accurate is it, and where does it break?
 
 ```bash

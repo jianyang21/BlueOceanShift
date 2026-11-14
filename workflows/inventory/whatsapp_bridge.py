@@ -32,13 +32,35 @@ from flask import request
 from whatsapp import server as wa          # the team's server, unchanged
 from whatsapp.sender import send_text
 from rbac import normalize_phone
-from workflows.inventory import ask, bill_flow, chat, dashboard, stock_alerts, weekly_report
+from workflows.inventory import ask, bill_flow, chat, dashboard, photo_retry, stock_alerts, weekly_report
 from workflows.inventory.vision import CACHE
 
 app = wa.app
 app.register_blueprint(dashboard.bp)      # /d/<token>: the shop dashboard (owners, from the weekly report)
 INBOX = CACHE.parent / "inbox"
 MEDIA_TYPES = {"image": ".jpg", "file": ".pdf"}
+
+
+def _with_photo_retry():
+    """Adds the failed-photo retry to what /tasks/tick runs (workers/jobs.run_due), without editing that file:
+    when the tick calls run_due() for the default jobs, the retry job runs after them. Calls with their own job
+    list, and default_jobs(), are exactly as before."""
+    from workers import jobs
+    team_run_due = jobs.run_due
+    if getattr(team_run_due, "with_photo_retry", False):
+        return
+    retry_job = jobs.Job("photo_retry", photo_retry.CHECK_S, lambda: photo_retry.run_once())
+
+    def run_due(jobs_=None, clock=time.monotonic):
+        ran = team_run_due(jobs_, clock)
+        if jobs_ is None:
+            ran.update(team_run_due([retry_job], clock))
+        return ran
+    run_due.with_photo_retry = True
+    jobs.run_due = run_due
+
+
+_with_photo_retry()
 
 
 def download(url: str, suffix: str) -> Path:
@@ -62,12 +84,17 @@ def _log(sender, what, reply):
 
 
 def handle_photo(sender: str, url: str, suffix: str) -> None:
+    path = None
     try:
         path = download(url, suffix)
         reply = bill_flow.process_bill(path, sender)
-    except Exception as e:  # keep the server alive; tell the person something went wrong
-        reply = "Sorry, I couldn't read that photo just now. Please send it again in a minute."
+    except Exception as e:  # network / Gemini failed: keep the photo and retry it later (photo_retry.py)
         print(f"[inventory] photo from +{sender} failed: {e!r}", flush=True)
+        try:
+            reply = photo_retry.keep(sender, e, path=path, media_url=url, suffix=suffix)
+        except Exception as e2:
+            print(f"[inventory] could not keep it for a retry either: {e2!r}", flush=True)
+            reply = "Sorry, I couldn't read that photo just now. Please send it again in a minute."
     sent = send_text(sender, reply)
     _log(sender, f"photo    : {url}", reply + ("" if sent else "  (NOT SENT)"))
 
@@ -129,6 +156,7 @@ if __name__ == "__main__":
     from workflows.alerts import reminders
     reminders.start_background()            # daily "still below" reminders (inline and cdc mode)
     weekly_report.start_background()        # Sunday-night shop report to owners
+    photo_retry.start_background()          # bill photos that failed (network / Gemini): tried again
     if stock_alerts.MODE == "cdc":
         threading.Thread(target=_cdc_forever, daemon=True).start()
     port = int(os.getenv("PORT", "3000"))

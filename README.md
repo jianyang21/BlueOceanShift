@@ -143,6 +143,11 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `CATALOG_COLD` | optional | `1` = treat the shop as brand new: product list only, no sales history |
 | `INVENTORY_ALERTS` | optional | `inline` (default) or `cdc` (Debezium -> Kafka -> `workflows.alerts.cdc`) |
 | `DASHBOARD_URL` | shop dashboard | Public address of this server for dashboard links in the Sunday report (default `http://localhost:3000`) |
+| `SUPABASE_URL` | failed bill photos | Supabase project URL; bill photos that failed are kept in its Storage and retried (empty = server disk) |
+| `SUPABASE_SERVICE_KEY` | failed bill photos | Supabase service_role key for that Storage (secret, server only) |
+| `SUPABASE_BUCKET` | failed bill photos | Storage bucket, created private on first use (default `bill-photos`) |
+| `PHOTO_RETRY_MINUTES` | failed bill photos | Minutes before the first retry; then 2x, 3x ... (default 5) |
+| `PHOTO_RETRY_MAX` | failed bill photos | Tries before the sender is asked to send the photo again (default 6) |
 | `DB_CONNECT_TIMEOUT` | optional | Seconds before a Postgres connect attempt gives up (default 10) |
 | `KAFKA_BOOTSTRAP` | cdc alerts | Kafka broker (default `localhost:29092`) |
 | `KAFKA_GROUP` | optional | Kafka consumer group for the alert evaluator (default `alerts-evaluator`) |
