@@ -18,24 +18,28 @@ import datetime as dt
 import math
 import re
 
-from rbac import Permission, authorize, get_principal
+from rbac import Permission, Role, authorize, get_principal
 from workflows.inventory.catalog import load_catalog, suppliers_of
 from workflows.inventory.store import db
 
 ALERT_WORDS = re.compile(r"\b(tell me when|let me know|alert|remind|notify me|warn|ping me|message me|"
                          r"when .* (below|under|above|over|less than|more than|drops?|goes|cross))\b")
+REPORT = re.compile(r"(weekly |shop |my )?(report|dashboard|summary)( please| pls)?")
 REORDER = re.compile(r"\b(what (should|to|do) i (order|buy)|to order|reorder|re-order|running (out|low)|"
                      r"what('s| is)? (low|finishing|over)|low stock|out of stock|shortage|kuraivu|order list)\b|"
-                     r"குறைவு|தீர்ந்")
+                     r"குறைவ|தீர்ந்")
 TOP = re.compile(r"\b(top|best|most|fast)\b.*\b(sell|selling|sold|moving|item|items)\b|\bsold (the )?most\b|"
                  r"\bbest ?sellers?\b|அதிகம்")
 SLOW = re.compile(r"\b(slow|not (selling|moving)|dead stock|no sales|non moving|unsold)\b")
-STOCK = re.compile(r"\b(how (much|many)|stock|left|remaining|balance|available|qty|quantity|irukk?a|irukku|"
-                   r"evvalavu|ethana|ethanai)\b|இருப்பு|எவ்வளவு|இருக்கா|எத்தனை")
+STOCK = re.compile(r"\b(how (much|many)|stock|left|remaining|balance|available|qty|quantity|irukk?a|irukk?u|"
+                   r"evvalavu|evv?a?lo|evlavu|ethana|ethanai)\b|இருப்பு|எவ்வளவு|இருக்கா|எத்தனை")
 FILLER = re.compile(r"\b(how (much|many)|is|are|there|do|we|i|you|have|has|of|the|in|on|at|my|our|shop|"
-                    r"stock|left|remaining|balance|available|qty|quantity|now|today|still|any|irukk?a|irukku|"
-                    r"evvalavu|ethana|ethanai|please|pls|tell|me|what|whats|check|kg|pcs|units?)\b|"
+                    r"stock|left|remaining|balance|available|qty|quantity|now|today|still|any|irukk?a|irukk?u|"
+                    r"evvalavu|evv?a?lo|evlavu|ethana|ethanai|please|pls|tell|me|what|whats|check|kg|pcs|units?)\b|"
                     r"இருப்பு|எவ்வளவு|இருக்கா|எத்தனை|[?!.]")
+# money words: "how much upi came today" is a finance question, not a product this shop lacks
+MONEY = re.compile(r"\b(upi|sales?|sold|collect\w*|came|received|paid|payments?|cash|money|rs|rupees?|profit|"
+                   r"earn\w*|bank|settle\w*|gst|khata|credit|due|expenses?|spent|income)\b|₹")
 PERIODS = {"today": 1, "yesterday": 1, "week": 7, "month": 30}
 MIN_CONF = 85
 
@@ -55,12 +59,16 @@ def _parts(text: str) -> list[str]:
 
 
 def _family(part: str, m: str) -> list[str]:
-    """A general word that is part of several product names ("rice", "milk", "dal") -> all of them."""
-    if " " in part:
-        return []
+    """A general word or phrase that is part of several product names ("rice", "milk", "sunflower oil") -> all
+    of them. A Tamil word for one ("arisi") also takes the products whose English name ENDS in its meaning
+    ("Ponni Raw Rice": its Tamil name பச்சரிசி doesn't contain அரிசி). Ends, so "paal" doesn't take Milk Bread."""
+    from workflows.inventory.catalog import core_name
+    from workflows.inventory.search import _WORD_KEYS, key
+    cat = load_catalog(m).values()
     word = re.compile(rf"\b{re.escape(part)}\b")
-    hits = [p.sku for p in load_catalog(m).values()
-            if word.search(p.name.lower()) or any(word.search(a) for a in p.aliases)]
+    hits = [p.sku for p in cat if word.search(p.name.lower()) or any(word.search(a) for a in p.aliases)]
+    for _, eng in _WORD_KEYS.get(key(part), []):
+        hits += [p.sku for p in cat if p.sku not in hits and re.search(rf"\b{re.escape(eng)}$", core_name(p.name))]
     return hits if len(hits) >= 2 else []
 
 
@@ -88,6 +96,8 @@ def kind(text: str, m: str | None = None) -> str | None:
     t = (text or "").strip().lower()
     if not t or ALERT_WORDS.search(t):
         return None
+    if REPORT.fullmatch(t.strip(" ?!.")):
+        return "report"
     if REORDER.search(t):
         return "reorder"
     if SLOW.search(t):
@@ -100,7 +110,7 @@ def kind(text: str, m: str | None = None) -> str | None:
     # a stock word / "?" / a short message, or a list where every part is a product ("garlic, onion and sugar")
     if named and (STOCK.search(t) or t.endswith("?") or len(t.split()) <= 3 or (len(_parts(t)) >= 2 and not missed)):
         return "item"
-    if not named and STOCK.search(t) and _parts(t):
+    if not named and STOCK.search(t) and _parts(t) and not MONEY.search(t):
         return "unknown_item"            # clearly a stock question, but about something this shop doesn't sell
     return None
 
@@ -130,6 +140,11 @@ def answer(phone: str, text: str) -> str | None:
         skus = _items(text, m)[0]
         more = f"\n(+{len(skus) - 8} more - ask for one by name)" if len(skus) > 8 else ""
         return "\n".join(item_line(m, sku) for sku in skus[:8]) + more
+    if k == "report":
+        if d.role is not Role.OWNER:
+            return "The shop report has profit figures, so it goes to the owner only."
+        from workflows.inventory import dashboard, report
+        return report.message(m, dashboard.link(m, d.user_id))
     if k == "unknown_item":
         names = ", ".join(f'"{p}"' for p in _parts(text))
         return f"I couldn't find {names} in your products. Try the name on your price list, or its code (e.g. B004)."

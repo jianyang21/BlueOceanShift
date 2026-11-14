@@ -21,6 +21,9 @@ photo ──► rbac.authorize(INVENTORY_WRITE) ──► vision.py (Gemini, cac
 | `stock_alerts.py` | Low / **dangerously low** (runs out before the supplier can deliver) / out of stock / recount / back in stock, plus **threshold alerts made with `workflows/alerts`** ("tell me when Maggi goes below 20") |
 | `chat.py` | `workflows.inventory.handle(text, phone)`, the entry point `whatsapp/server.py` calls for "Inventory-workflow" messages: bill replies and commands first, then `ask.py`, then `workflows/shop` (prices, stock summary, sales told by message, and its LLM for looser wording) |
 | `ask.py` | Stock questions answered from the database, no LLM: "how much poondu left?", "rice stock" (every rice), "what should I order" (grouped by supplier, with pack sizes), "top selling this week", "slow moving". English, Tanglish or Tamil. Alert requests are left to the Alerts workflow |
+| `report.py` | The numbers behind the weekly report and the dashboard: sales, earned (selling minus buying price on the day of sale), top/bottom 5, sells-a-lot-earns-little, earnings that fell, khata, busy days/hours, payment mix. All SQL, no LLM |
+| `dashboard.py` + `dashboard.html` | The shop dashboard at `/d/<token>`: a signed link per owner that expires after 8 days; the page is built for phones |
+| `weekly_report.py` | Sunday 9 pm: 4-5 insights + the dashboard link on WhatsApp to each shop's owners, once per shop per week. Owners can also send "report" any time |
 | `whatsapp_bridge.py` | `whatsapp/server.py` plus routing for photos, bill replies and stock questions (that file is not changed) |
 | `setup_db.py` | Loads the shop data, applies `db/schema.sql` + `sql/*.sql`, registers the shops in RBAC |
 
@@ -112,6 +115,8 @@ python -m workflows.inventory --as 919003341209 path/to/bill.jpg   # bakery staf
 python -m workflows.inventory --as 919003341209 "1a 2 poondu"      # answers its questions
 python -m workflows.inventory --as 919840112233 "how much poondu left?"   # kirana owner asks about stock
 python -m workflows.inventory --as 919840112233 "what should I order"
+python -m workflows.inventory --as 919840112233 report          # owner: weekly summary + dashboard link
+python -m workflows.inventory.weekly_report --print M001        # the Sunday message for a shop (sends nothing)
 python -m workflows.inventory --as 919841556677 "STOCK B004 12"    # bakery owner corrects a count
 ```
 

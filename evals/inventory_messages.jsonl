@@ -1,0 +1,77 @@
+{"id": "item-poondu-tg", "shop": "M001", "as": "owner", "text": "poondu evlo irukku", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Garlic"]}}
+{"id": "item-garlic-en", "shop": "M001", "as": "owner", "text": "how much garlic left?", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Garlic"]}}
+{"id": "item-poondu-ta", "shop": "M001", "as": "staff", "text": "பூண்டு எவ்வளவு இருக்கு", "lang": "ta", "expected": {"route": "inventory", "kind": "item", "items": ["Garlic"]}}
+{"id": "item-muttai", "shop": "M001", "as": "staff", "text": "muttai irukka?", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Egg"]}}
+{"id": "item-takkali-short", "shop": "M001", "as": "owner", "text": "takkali stock", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Tomato"]}}
+{"id": "item-list-en", "shop": "M001", "as": "owner", "text": "garlic, onion and sugar", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items_include": ["Garlic", "Onion", "Sugar"]}}
+{"id": "item-list-tg", "shop": "M001", "as": "owner", "text": "vengayam, inji, elumichai stock", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items_include": ["Onion", "Ginger", "Lemon"]}}
+{"id": "item-rice-family", "shop": "M001", "as": "owner", "text": "rice stock", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items_include": ["Ponni Raw Rice", "Ponni Boiled Rice", "Idli Rice", "Basmati Rice (loose)"], "items_exclude": ["Milk Bread 400g"]}}
+{"id": "item-arisi-family", "shop": "M001", "as": "owner", "text": "arisi stock", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items_include": ["Ponni Raw Rice", "Ponni Boiled Rice", "Idli Rice", "Basmati Rice (loose)"], "items_exclude": ["Milk Bread 400g"]}}
+{"id": "item-paal-family", "shop": "M001", "as": "owner", "text": "paal evlo irukku", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items_include": ["Aavin Toned Milk 500ml", "Aavin Full Cream Milk 500ml"]}}
+{"id": "item-dal-family", "shop": "M001", "as": "staff", "text": "dal stock?", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Toor Dal", "Urad Dal", "Chana Dal", "Moong Dal"]}}
+{"id": "item-code", "shop": "M001", "as": "owner", "text": "K023 stock", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Garlic"]}}
+{"id": "item-brand-typo", "shop": "M001", "as": "owner", "text": "how many parle g left", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Parle-G 80g"]}}
+{"id": "item-ennai-not-vennai", "shop": "M001", "as": "owner", "text": "sunflower oil stock", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items_include": ["Gold Winner Sunflower Oil 1L"], "items_exclude": ["Aavin Butter 100g"]}}
+{"id": "item-unknown-pizza", "shop": "M001", "as": "owner", "text": "pizza stock?", "lang": "en", "expected": {"route": "inventory", "kind": "unknown_item"}}
+{"id": "bakery-puff", "shop": "M002", "as": "owner", "text": "veg puff evlo irukku", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Veg Puff"]}}
+{"id": "bakery-maida", "shop": "M002", "as": "staff", "text": "maida stock", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Maida"]}}
+{"id": "bakery-paal", "shop": "M002", "as": "staff", "text": "பால் இருக்கா", "lang": "ta", "expected": {"route": "inventory", "kind": "item", "items_include": ["Aavin Milk (bulk)"]}}
+{"id": "bakery-samosa", "shop": "M002", "as": "owner", "text": "samosa?", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Samosa"]}}
+{"id": "bakery-poondu-not-boondi", "shop": "M002", "as": "owner", "text": "poondu stock", "lang": "tanglish", "expected": {"route": "inventory", "kind": "unknown_item"}}
+{"id": "bakery-muttai", "shop": "M002", "as": "owner", "text": "muttai ethana irukku", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Eggs"]}}
+{"id": "pharma-dolo", "shop": "M003", "as": "staff", "text": "dolo 650 stock", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Dolo 650 (15 tab)"]}}
+{"id": "pharma-calpol-family", "shop": "M003", "as": "owner", "text": "calpol stock", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Calpol 500 (15 tab)", "Calpol Syrup 60ml"]}}
+{"id": "pharma-telma", "shop": "M003", "as": "staff", "text": "how many telma left?", "lang": "en", "expected": {"route": "inventory", "kind": "item", "items": ["Telma 40 (15 tab)"]}}
+{"id": "pharma-tamil-vicks", "shop": "M003", "as": "staff", "text": "விக்ஸ் எத்தனை இருக்கு", "lang": "ta", "expected": {"route": "inventory", "kind": "item", "items": ["Vicks VapoRub 25ml"]}}
+{"id": "pharma-panju", "shop": "M003", "as": "owner", "text": "panju irukka", "lang": "tanglish", "expected": {"route": "inventory", "kind": "item", "items": ["Cotton Roll 50g"]}}
+{"id": "reorder-en", "shop": "M001", "as": "owner", "text": "what should I order", "lang": "en", "expected": {"route": "inventory", "kind": "reorder"}}
+{"id": "reorder-low", "shop": "M001", "as": "staff", "text": "what is low?", "lang": "en", "expected": {"route": "inventory", "kind": "reorder"}}
+{"id": "reorder-tg", "shop": "M002", "as": "owner", "text": "enna kuraivu", "lang": "tanglish", "expected": {"route": "inventory", "kind": "reorder"}}
+{"id": "reorder-ta", "shop": "M003", "as": "owner", "text": "எது குறைவா இருக்கு", "lang": "ta", "expected": {"route": "inventory", "kind": "reorder"}}
+{"id": "reorder-running-out", "shop": "M003", "as": "staff", "text": "which medicines are running out", "lang": "en", "expected": {"route": "inventory", "kind": "reorder"}}
+{"id": "top-week", "shop": "M001", "as": "owner", "text": "top selling this week", "lang": "en", "expected": {"route": "inventory", "kind": "top", "reply_has": "Top sellers"}}
+{"id": "top-today", "shop": "M002", "as": "owner", "text": "what sold most today", "lang": "en", "expected": {"route": "inventory", "kind": "top"}}
+{"id": "top-best", "shop": "M003", "as": "staff", "text": "best sellers this month", "lang": "en", "expected": {"route": "inventory", "kind": "top"}}
+{"id": "slow-en", "shop": "M001", "as": "owner", "text": "slow moving items", "lang": "en", "expected": {"route": "inventory", "kind": "slow"}}
+{"id": "slow-dead", "shop": "M003", "as": "owner", "text": "any dead stock?", "lang": "en", "expected": {"route": "inventory", "kind": "slow"}}
+{"id": "report-owner", "shop": "M001", "as": "owner", "text": "report", "lang": "en", "expected": {"route": "inventory", "kind": "report", "reply_has": "/d/"}}
+{"id": "report-staff-denied", "shop": "M001", "as": "staff", "text": "weekly report", "lang": "en", "expected": {"route": "inventory", "kind": "report", "reply_has": "owner only", "reply_not": "/d/"}}
+{"id": "report-owner-bakery", "shop": "M002", "as": "owner", "text": "shop report please", "lang": "en", "expected": {"route": "inventory", "kind": "report", "reply_has": "/d/"}}
+{"id": "unknown-number", "shop": "M001", "as": "unknown", "text": "poondu evlo irukku", "lang": "tanglish", "expected": {"route": "other"}}
+{"id": "alert-not-ours", "shop": "M001", "as": "owner", "text": "tell me when rice goes below 20", "lang": "en", "expected": {"route": "other"}}
+{"id": "alert-not-ours-tg", "shop": "M001", "as": "owner", "text": "poondu 5 kg kku keezha pona alert pannu", "lang": "tanglish", "expected": {"route": "other"}}
+{"id": "price-not-ours", "shop": "M001", "as": "owner", "text": "what is the price of sugar", "lang": "en", "expected": {"route": "other"}}
+{"id": "sales-told-not-ours", "shop": "M001", "as": "staff", "text": "sold 2 kg sugar", "lang": "en", "expected": {"route": "other"}}
+{"id": "greeting-not-ours", "shop": "M001", "as": "owner", "text": "hi", "lang": "en", "expected": {"route": "other"}}
+{"id": "finance-not-ours", "shop": "M001", "as": "owner", "text": "how much upi came today", "lang": "en", "expected": {"route": "other"}}
+{"id": "search-paal", "type": "search", "shop": "M001", "text": "paal", "lang": "tanglish", "expected": {"first_startswith": "Aavin", "top": ["Aavin Toned Milk 500ml", "Aavin Full Cream Milk 500ml"]}}
+{"id": "search-paal-ta", "type": "search", "shop": "M001", "text": "பால்", "lang": "ta", "expected": {"first_startswith": "Aavin"}}
+{"id": "search-pal-short", "type": "search", "shop": "M001", "text": "pal", "lang": "tanglish", "expected": {"first_startswith": "Aavin"}}
+{"id": "search-milk-en", "type": "search", "shop": "M001", "text": "milk", "lang": "en", "expected": {"top": ["Aavin Toned Milk 500ml", "Milk Bread 400g"], "never": ["Black Pepper"]}}
+{"id": "search-pundu", "type": "search", "shop": "M001", "text": "pundu", "lang": "tanglish", "expected": {"first": "Garlic"}}
+{"id": "search-takali", "type": "search", "shop": "M001", "text": "takali", "lang": "tanglish", "expected": {"first": "Tomato"}}
+{"id": "search-tomato-prefix", "type": "search", "shop": "M001", "text": "toma", "lang": "en", "expected": {"first": "Tomato"}}
+{"id": "search-urulai", "type": "search", "shop": "M001", "text": "urulai kizhangu", "lang": "tanglish", "expected": {"first": "Potato"}}
+{"id": "search-arisi", "type": "search", "shop": "M001", "text": "arisi", "lang": "tanglish", "expected": {"top": ["Ponni Raw Rice", "Ponni Boiled Rice", "Idli Rice"]}}
+{"id": "search-ennai", "type": "search", "shop": "M001", "text": "ennai", "lang": "tanglish", "expected": {"top": ["Gold Winner Sunflower Oil 1L"], "never": ["Aavin Butter 100g"]}}
+{"id": "search-uppu", "type": "search", "shop": "M001", "text": "uppu", "lang": "tanglish", "expected": {"first": "Tata Salt 1kg", "never": ["Close Up 150g"]}}
+{"id": "search-sakkarai", "type": "search", "shop": "M001", "text": "sakkarai", "lang": "tanglish", "expected": {"first": "Sugar"}}
+{"id": "search-sopu", "type": "search", "shop": "M001", "text": "sopu", "lang": "tanglish", "expected": {"top": ["Lifebuoy Soap 100g", "Lux Soap 100g", "Hamam Soap 100g"]}}
+{"id": "search-theepetti", "type": "search", "shop": "M001", "text": "theepetti", "lang": "tanglish", "expected": {"first": "Matchbox (10 pack)"}}
+{"id": "search-typo-horlics", "type": "search", "shop": "M001", "text": "horlics", "lang": "en", "expected": {"first": "Horlicks 500g"}}
+{"id": "search-code", "type": "search", "shop": "M001", "text": "K045", "lang": "en", "expected": {"first": "Egg"}}
+{"id": "search-bakery-paf", "type": "search", "shop": "M002", "text": "paf", "lang": "tanglish", "expected": {"top": ["Veg Puff", "Egg Puff", "Chicken Puff"]}}
+{"id": "search-bakery-chamosa", "type": "search", "shop": "M002", "text": "chamosa", "lang": "tanglish", "expected": {"first": "Samosa"}}
+{"id": "search-bakery-lattu", "type": "search", "shop": "M002", "text": "laddu", "lang": "en", "expected": {"first": "Boondi Laddu 250g"}}
+{"id": "search-bakery-kekku", "type": "search", "shop": "M002", "text": "cake", "lang": "en", "expected": {"top": ["Honey Cake (slice)", "Plum Cake 500g", "Black Forest Cake 500g"]}}
+{"id": "search-bakery-thanni", "type": "search", "shop": "M002", "text": "thanni", "lang": "tanglish", "expected": {"first": "Kinley Water 1L"}}
+{"id": "search-bakery-paal", "type": "search", "shop": "M002", "text": "paal", "lang": "tanglish", "expected": {"first": "Aavin Milk (bulk)"}}
+{"id": "search-pharma-kaichal", "type": "search", "shop": "M003", "text": "kaichal", "lang": "tanglish", "expected": {"top": ["Dolo 650 (15 tab)", "Crocin Advance (15 tab)", "Calpol 500 (15 tab)"]}}
+{"id": "search-pharma-fever", "type": "search", "shop": "M003", "text": "fever", "lang": "en", "expected": {"top": ["Dolo 650 (15 tab)"]}}
+{"id": "search-pharma-bp", "type": "search", "shop": "M003", "text": "bp", "lang": "en", "expected": {"top": ["Telma 40 (15 tab)", "Amlong 5 (15 tab)"]}}
+{"id": "search-pharma-gas", "type": "search", "shop": "M003", "text": "gas", "lang": "en", "expected": {"top": ["Pan 40 (15 tab)", "Digene Gel 200ml"], "never": ["Pampers Pants M (20)"]}}
+{"id": "search-pharma-sugar", "type": "search", "shop": "M003", "text": "diabetes", "lang": "en", "expected": {"top": ["Glycomet 500 (20 tab)"]}}
+{"id": "search-pharma-tolo", "type": "search", "shop": "M003", "text": "tolo", "lang": "tanglish", "expected": {"first": "Dolo 650 (15 tab)"}}
+{"id": "search-pharma-panju", "type": "search", "shop": "M003", "text": "panju", "lang": "tanglish", "expected": {"first": "Cotton Roll 50g"}}
+{"id": "search-pharma-ta", "type": "search", "shop": "M003", "text": "டோலோ", "lang": "ta", "expected": {"first": "Dolo 650 (15 tab)"}}
+{"id": "search-pharma-typo", "type": "search", "shop": "M003", "text": "benadril", "lang": "en", "expected": {"first": "Benadryl Cough Syrup 100ml"}}

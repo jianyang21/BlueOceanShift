@@ -129,6 +129,7 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `INVENTORY_CACHE_DIR` | optional | Cache for bill-photo results (default `~/.cache/blueoceanshift/bills`) |
 | `CATALOG_COLD` | optional | `1` = treat the shop as brand new: product list only, no sales history |
 | `INVENTORY_ALERTS` | optional | `inline` (default) or `cdc` (Debezium -> Kafka -> `workflows.alerts.cdc`) |
+| `DASHBOARD_URL` | shop dashboard | Public address of this server for dashboard links in the Sunday report (default `http://localhost:3000`) |
 | `DB_CONNECT_TIMEOUT` | optional | Seconds before a Postgres connect attempt gives up (default 10) |
 | `KAFKA_BOOTSTRAP` | cdc alerts | Kafka broker (default `localhost:29092`) |
 | `KAFKA_GROUP` | optional | Kafka consumer group for the alert evaluator (default `alerts-evaluator`) |
