@@ -105,6 +105,11 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `GEMINI_API_KEY` | bill photos | Gemini key for reading bill photos (inventory workflow) |
 | `GEMINI_MODEL` | optional | Gemini model (default `gemini-3.5-flash-lite`) |
 | `GEMINI_MIN_INTERVAL` | optional | Minimum seconds between Gemini calls (default 4) |
+| `SARVAM_API_KEY` | voice notes | Sarvam AI key for speech to text on WhatsApp voice notes |
+| `SARVAM_STT_MODEL` | optional | Sarvam speech-to-text model (default `saaras:v4`) |
+| `SARVAM_STT_MODE` | optional | `translate` (default: English text), `transcribe`, `codemix`, `translit` or `verbatim` |
+| `STT_RATE_LIMIT` | optional | Voice-note transcriptions allowed per window, across all processes (default 10) |
+| `STT_RATE_WINDOW` | optional | That window in seconds (default 60) |
 | `INVENTORY_CACHE_DIR` | optional | Cache for bill-photo results (default `~/.cache/blueoceanshift/bills`) |
 | `CATALOG_COLD` | optional | `1` = treat the shop as brand new: product list only, no sales history |
 | `INVENTORY_ALERTS` | optional | `inline` (default) or `cdc` (Debezium -> Kafka -> `workflows.alerts.cdc`) |
@@ -131,6 +136,42 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 The first webhook after startup logs whether it arrived signed. Use that to choose `jwt` (signed) or
 `token` (unsigned, e.g. if the sandbox doesn't sign). The server also skips Vonage retries
 (same `message_uuid`) and rate-limits to 10 messages a minute per phone and 100 a minute overall.
+
+### Voice notes
+
+A WhatsApp voice note is turned into text by Sarvam AI's `saaras:v4` model (`whatsapp/voice.py`,
+needs `SARVAM_API_KEY`). In the default `translate` mode, whatever Indian language is spoken comes back
+as English text. That text is then handled exactly like the same words typed: STOP, team commands, the
+classifier and the workflows. The transcript is printed in the server log.
+
+- Voice notes go through the same auth, retry and rate-limit checks as text. Unregistered numbers are
+  ignored before anything is downloaded.
+- Sarvam's REST API takes at most 30 seconds of audio. Longer notes (Ogg/Opus and WAV lengths are read
+  from the file header) get "please keep it under 30 seconds", with no API call.
+- Transcriptions are limited to `STT_RATE_LIMIT` per `STT_RATE_WINDOW` seconds. When that's used up, a
+  note waits up to 20 s, then gets "please try again".
+
+### Rate limiting
+
+`rate_limiter/` is one sliding-window limiter for the whole project, kept in Redis, so every process
+(server, alert runner, CLIs) shares the same budget. Give it a request count and a window in seconds:
+
+```python
+from rate_limiter import RateLimiter, env_limiter
+
+per_phone = RateLimiter("wa:phone", limit=10, window_seconds=60)
+groq = env_limiter("groq", "GROQ", limit=30, window_seconds=60)  # GROQ_RATE_LIMIT / GROQ_RATE_WINDOW in .env
+
+if per_phone.hit(phone): ...          # inbound: allow or refuse at once
+groq.acquire(timeout=20)              # outbound API call: wait for a free slot, else RateLimited
+
+@groq.limited(timeout=20)             # the same, as a decorator
+def call_groq(...): ...
+```
+
+The check and the count happen in one Lua script, so two requests at the same moment can't both take
+the last slot. If Redis is down, limiters let requests through and log a warning (`fail_open=False`
+refuses instead). WhatsApp (10 a minute per phone, 100 overall) and voice notes use it.
 
 ### Testing with your own WhatsApp number
 

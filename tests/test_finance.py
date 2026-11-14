@@ -162,3 +162,14 @@ def test_handle_checks_rbac_and_answers_balance_honestly(sharma, monkeypatch):
     reply = handler.handle("how much balance do I have?", KIRANA_OWNER)
     assert reply.startswith("I can't see your bank balance.") and "UPI collected today ₹" in reply
     assert "don't work in finance" in handler.handle("how much balance do I have?", MEGA_INV_STAFF)
+
+
+def test_answer_if_money_question(fake_numbers, monkeypatch):
+    checked = []
+    monkeypatch.setattr(handler, "authorize", lambda phone, perm: checked.append(perm) or type(
+        "D", (), {"business_id": "biz_sharma", "__bool__": lambda s: True})())
+    monkeypatch.setattr(handler, "extract_finance_query", lambda text, now: FinanceQuery(metric=None))
+    assert handler.answer_if_money_question("hi", "919800000001", NOW) is None
+    assert checked == []                                   # no RBAC check (or audit row) for non-money messages
+    monkeypatch.setattr(handler, "extract_finance_query", lambda text, now: FinanceQuery(metric="sales"))
+    assert handler.answer_if_money_question("sales?", "919800000001", NOW) == "Sales today: ₹12,340 from 86 payments."

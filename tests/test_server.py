@@ -5,10 +5,16 @@ import json
 import time
 from types import SimpleNamespace
 
+import uuid
+from datetime import datetime, timedelta, timezone
+
 import jwt
 import pytest
+import redis
 
+import rate_limiter
 import whatsapp.server as srv
+from rate_limiter import RateLimiter
 from rbac import Principal
 from workflows.alerts import AlertResult
 
@@ -113,7 +119,8 @@ def test_rate_limited(web, env, monkeypatch, verdict, jobs):
 
 def test_non_text_is_ignored(web, env):
     env(APP_ENV="dev")
-    assert post(web, payload={**MESSAGE, "message_type": "audio", "text": None}).status_code == 200
+    assert post(web, payload={**MESSAGE, "message_type": "image", "text": None}).status_code == 200
+    assert post(web, payload={**MESSAGE, "message_type": "audio", "text": None}).status_code == 200  # no url
     assert web.pool.jobs == []
 
 
@@ -141,6 +148,10 @@ def bot(monkeypatch):
     monkeypatch.delattr(srv.inventory, "handle", raising=False)
     monkeypatch.setattr(srv, "handle_team_command", lambda text, principal: None)  # not a team command
     monkeypatch.setattr(srv, "finance_handle", lambda text, phone: "Sales today: ₹12,340 from 86 payments.")
+    monkeypatch.setattr(srv, "finance_if_money", lambda text, phone: None)  # Fallback: not a money question
+    monkeypatch.setattr(srv, "shop_if_question", lambda text, phone: None)  # ...nor a stock question
+    monkeypatch.setattr(srv, "shop_command", lambda text, principal: None)  # not a sale being reported
+    monkeypatch.setattr(srv, "shop_handle", lambda text, phone: "Toor Dal: 42 kg.")
 
     def set_category(category):
         monkeypatch.setattr(srv, "classify", lambda text: category)
@@ -160,7 +171,7 @@ def test_team_command_replies_without_the_classifier(bot, monkeypatch):
     [
         ("Alerts-workflow", "Threshold alert created just for you."),
         ("Financial-workflow", "Sales today: ₹12,340 from 86 payments."),
-        ("Inventory-workflow", srv.INVENTORY_SOON_REPLY),
+        ("Inventory-workflow", "Toor Dal: 42 kg."),
         ("Fallback", srv.HELP_REPLY),
         ("Something-new", srv.HELP_REPLY),  # unknown category from the classifier
     ],
@@ -235,3 +246,99 @@ def test_rate_limit_notice_only_for_registered_users(bot, monkeypatch):
     monkeypatch.setattr(srv, "get_principal", lambda phone: None)
     srv.send_rate_limit_notice("919999999999")
     assert bot.sender.sent == [(PHONE, srv.TOO_MANY_REPLY)]
+
+
+def test_money_question_filed_under_fallback_still_gets_a_finance_answer(bot, monkeypatch):
+    bot.category("Fallback")
+    reply = "Top customers this month:\n1. Selvi: ₹4,560"
+    monkeypatch.setattr(srv, "finance_if_money", lambda text, phone: reply)
+    out = srv.handle_message(PHONE, "Dev", "Who are my top customers this month?")
+    assert out.reply == reply
+
+
+def test_fallback_check_failing_still_gets_help(bot, monkeypatch):
+    bot.category("Fallback")
+    monkeypatch.setattr(srv, "finance_if_money", boom)
+    assert srv.handle_message(PHONE, "Dev", "hi").reply == srv.HELP_REPLY
+
+
+# --------------------------------------------------------------------------- #
+# Inbound guards: retry dedupe and rate limits (integration tests use real Redis, own key prefix)
+# --------------------------------------------------------------------------- #
+NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
+GUARD_PHONE, GUARD_OTHER = "919800000090", "919800000091"
+
+
+@pytest.fixture
+def guard_redis(monkeypatch):
+    try:
+        rate_limiter.redis_client().ping()
+    except redis.RedisError as e:
+        pytest.skip(f"Redis not reachable ({e.__class__.__name__}) - run `docker compose up -d --wait`")
+    prefix = f"test:{uuid.uuid4().hex[:8]}:"
+    monkeypatch.setattr(srv, "GUARD_PREFIX", prefix)
+    monkeypatch.setattr(rate_limiter, "KEY_PREFIX", prefix)
+    yield
+    for key in rate_limiter.redis_client().scan_iter(f"{prefix}*"):
+        rate_limiter.redis_client().delete(key)
+
+
+def send_many(n, phone=GUARD_PHONE, now=NOW):
+    return [srv.check_rate(phone, now=now) for _ in range(n)]
+
+
+@pytest.mark.integration
+def test_duplicate_message_uuid_is_caught(guard_redis):
+    assert srv.is_duplicate("m-1") is False
+    assert srv.is_duplicate("m-1") is True
+    assert srv.is_duplicate("m-2") is False
+    assert srv.is_duplicate(None) is False and srv.is_duplicate("") is False
+
+
+@pytest.mark.integration
+def test_eleventh_message_warns_then_silence(guard_redis):
+    assert send_many(10) == ["allow"] * 10
+    assert send_many(3) == ["warn", "drop", "drop"]
+
+
+@pytest.mark.integration
+def test_window_slides(guard_redis):
+    send_many(10)
+    assert srv.check_rate(GUARD_PHONE, now=NOW + timedelta(seconds=30)) == "warn"
+    assert srv.check_rate(GUARD_PHONE, now=NOW + timedelta(seconds=61)) == "allow"
+
+
+@pytest.mark.integration
+def test_phones_are_limited_separately(guard_redis):
+    send_many(12)
+    assert srv.check_rate(GUARD_OTHER, now=NOW) == "allow"
+
+
+@pytest.mark.integration
+def test_global_limit_warns_each_phone_once(guard_redis, monkeypatch):
+    monkeypatch.setattr(srv, "GLOBAL", RateLimiter("wa:global", limit=3, window_seconds=60))
+    assert [srv.check_rate(f"91980000010{i}", now=NOW) for i in range(3)] == ["allow"] * 3
+    assert send_many(2, phone=GUARD_PHONE) == ["warn", "drop"]
+    assert send_many(1, phone=GUARD_OTHER) == ["warn"]
+
+
+@pytest.mark.integration
+def test_same_member_counts_once(guard_redis):
+    assert [srv.check_rate(GUARD_PHONE, member="m-1", now=NOW) for _ in range(15)] == ["allow"] * 15
+
+
+# --------------------------------------------------------------------------- #
+# Offline: Redis down
+# --------------------------------------------------------------------------- #
+class _DownRedis:
+    def __getattr__(self, name):
+        def fail(*args, **kwargs):
+            raise redis.ConnectionError("Redis is down")
+        return fail
+
+
+def test_redis_down_lets_messages_through(monkeypatch):
+    monkeypatch.setattr(rate_limiter, "redis_client", lambda: _DownRedis())
+    monkeypatch.setattr(srv, "redis_client", lambda: _DownRedis())
+    assert srv.is_duplicate("m-1") is False
+    assert send_many(20) == ["allow"] * 20
