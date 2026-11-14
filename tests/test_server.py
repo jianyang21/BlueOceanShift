@@ -262,3 +262,56 @@ def test_redis_down_lets_messages_through(monkeypatch):
     monkeypatch.setattr(srv, "redis_client", lambda: _DownRedis())
     assert srv.is_duplicate("m-1") is False
     assert send_many(20) == ["allow"] * 20
+
+
+# --------------------------------------------------------------------------- #
+# /healthz and /tasks/tick (background jobs on a host without a worker)
+# --------------------------------------------------------------------------- #
+def test_healthz(web):
+    assert web.get("/healthz").status_code == 200
+
+
+@pytest.fixture
+def ticks(monkeypatch):
+    started = []
+    monkeypatch.setattr(srv, "_tick_pool", SimpleNamespace(submit=lambda fn: started.append(fn)))
+    yield started
+    if srv._tick_lock.locked():
+        srv._tick_lock.release()
+
+
+def test_tick_route_is_off_without_a_token(web, ticks, monkeypatch):
+    monkeypatch.delenv("TICK_TOKEN", raising=False)
+    assert web.get("/tasks/tick?token=").status_code == 404
+    assert ticks == []
+
+
+def test_tick_needs_the_token(web, ticks, monkeypatch):
+    monkeypatch.setenv("TICK_TOKEN", "tick-secret")
+    assert web.get("/tasks/tick").status_code == 401
+    assert web.get("/tasks/tick?token=wrong").status_code == 401
+    assert ticks == []
+    assert web.post("/tasks/tick", headers={"Authorization": "Bearer tick-secret"}).status_code == 202
+    assert len(ticks) == 1
+
+
+def test_one_tick_at_a_time(web, ticks, monkeypatch):
+    monkeypatch.setenv("TICK_TOKEN", "tick-secret")
+    assert web.get("/tasks/tick?token=tick-secret").status_code == 202
+    second = web.get("/tasks/tick?token=tick-secret")
+    assert (second.status_code, second.data) == (200, b"busy")
+    assert len(ticks) == 1
+
+
+def test_tick_frees_the_lock_even_when_the_jobs_fail(monkeypatch):
+    import workers.jobs as jobs
+    monkeypatch.setattr(jobs, "run_due", boom)
+    srv._tick_lock.acquire()
+    srv._run_tick()
+    assert not srv._tick_lock.locked()
+
+
+def test_tick_route_skips_webhook_auth(web, ticks, monkeypatch, env):
+    env(APP_ENV="prod")  # webhooks closed; the tick has its own token
+    monkeypatch.setenv("TICK_TOKEN", "tick-secret")
+    assert web.get("/tasks/tick?token=tick-secret").status_code == 202

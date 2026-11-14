@@ -115,6 +115,8 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `VONAGE_MESSAGES_URL` | optional | Messages API endpoint (default: sandbox; production is `https://api.nexmo.com/v1/messages`) |
 | `VONAGE_SIGNATURE_SECRET` | webhook auth | Signature secret (Vonage Dashboard → Settings); webhooks must carry a valid signed JWT |
 | `WEBHOOK_TOKEN` | webhook auth | Used only if there's no signature secret: webhook URLs must end in `?token=<this>` |
+| `PORT` | optional | Port the webhook server listens on (default 3000; Render sets it) |
+| `TICK_TOKEN` | hosted jobs | Secret for `/tasks/tick`, which runs the background jobs once; empty turns the route off |
 | `APP_ENV` | webhook auth | `dev` or `prod`; with no secret set, only `dev` accepts webhooks (unauthenticated) |
 | `ALERT_TZ` | optional | Timezone for alert times (default `Asia/Kolkata`) |
 | `ALERT_EOD_TIME` | alert runner | When "drops below" daily thresholds are checked (default `21:30`) |
@@ -283,6 +285,48 @@ python -m agent --plan-only "rice 10 kg ku keezha pona sollu, and today sales ev
 Tasks are independent: "check sales, then set an alert at that number" runs both at once, so the alert
 can't use the sales figure. New tool: add it to `TOOLS` in `agent/tools.py` with a description the planner
 can route by.
+
+## Deploying on Render
+
+Free setup: the bot on Render (`render.yaml`), Postgres on [Neon](https://neon.com), Redis on
+[Upstash](https://upstash.com), and the background jobs started by a free cron service. Put all three in
+**Singapore**: RBAC lookups give up after 0.5 s.
+
+1. **Neon**: create a project in AWS Singapore. Under the compute settings, set the maximum size to 0.25 CU
+   (see the limits below). Copy the **pooled** connection string (host has `-pooler`, ends `?sslmode=require`).
+   Copy your local database there (schema, shop data, your dev users), leaving out the UPI table, which is the
+   biggest one and is rebuilt smaller. Neon's free storage is 0.5 GB and this comes to about 250 MB:
+   ```bash
+   docker exec blue_ocean_db pg_dump -U blue_ocean -d blue_ocean --no-owner --no-privileges        --exclude-table-data=transactions -Fc -f /tmp/bos.dump
+   docker exec blue_ocean_db pg_restore --no-owner --no-privileges -d "<neon url>" /tmp/bos.dump
+   # then, with DATABASE_URL set to the Neon URL (PowerShell: $env:DATABASE_URL="<neon url>"):
+   python -m data.unify                                          # the 3 shops' UPI history, ending today
+   python -m data.synthetic.generate --days 90 --reset           # the UPI-only demo shops: 90 days, not a year
+   ```
+   On a fresh database instead: `python -m workflows.inventory.setup_db --dataset <path>` then `python -m db.seed`.
+2. **Upstash**: create a Redis database in AWS Singapore; copy the `rediss://default:...@...:6379` URL.
+3. **Render**: New → Blueprint → this repo. It asks for the secrets: `DATABASE_URL` (Neon), `REDIS_URL`
+   (Upstash), `DASHBOARD_URL` (`https://<service>.onrender.com`), the Vonage, Sarvam, JEV and Gemini keys, and
+   `VONAGE_SIGNATURE_SECRET` or `WEBHOOK_TOKEN` (with `APP_ENV=prod` and neither, every webhook is refused).
+   `TICK_TOKEN` is generated: copy it from the service's Environment tab.
+4. **Vonage**: inbound `https://<service>.onrender.com/webhooks/inbound`, status `.../webhooks/status`
+   (add `?token=<WEBHOOK_TOKEN>` to both if you use the token).
+5. **Background jobs** (alerts, "still below" reminders, the Sunday report): Render's free plan has no worker,
+   so on [cron-job.org](https://cron-job.org) (free) call `https://<service>.onrender.com/tasks/tick?token=<TICK_TOKEN>`
+   every **14 minutes**. Each call runs `workers/jobs.py` once in the background and answers `202 started`.
+   Missed time is caught up (alerts are due when `next_run_at <= now`), and the calls keep Render awake.
+
+Check it: `https://<service>.onrender.com/healthz` says `ok`; the Render log shows `[tick] alerts=0 ...` after
+each cron call and every WhatsApp message as before.
+
+**Why 14 minutes** (free limits, Nov 2026): Render sleeps after 15 minutes without a request (the next one
+waits about a minute) and gives 750 hours a month, enough for one service always on. Neon gives 100 compute
+hours a month and sleeps after 5 idle minutes; a call every minute would keep it awake all month (about 180
+hours at 0.25 CU) and it would stop mid-month. Every 14 minutes it is awake about a third of the time. The cost
+is that scheduled alerts and "above X" checks can be up to 14 minutes late (stock alerts on a bill still fire
+at once). Upstash's 500K commands a month is far more than this needs. For on-the-minute alerts, run the cron
+every minute with a Postgres that has no compute-hour limit (e.g. Supabase's free plan): only `DATABASE_URL`
+changes.
 
 ## RBAC in one minute
 
