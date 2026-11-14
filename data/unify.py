@@ -211,6 +211,10 @@ def unify(today: Optional[date] = None) -> dict:
         planted = plant(conn, today)
         planned_payments(conn, today)
         copied = copy_payments(conn)
+        if conn.execute("SELECT to_regclass('public.daily_metrics') IS NOT NULL AS ok").fetchone()["ok"]:
+            # advisory alerts cache one number per day (workflows/alerts/series.py); those days just moved or
+            # were re-planted, so let the next check recompute them
+            conn.execute("DELETE FROM daily_metrics WHERE business_id = ANY(%s)", (shops(conn),))
     return {"shifted_days": days, "rows_copied": copied, **planted}
 
 
