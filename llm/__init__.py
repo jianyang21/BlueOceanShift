@@ -35,7 +35,8 @@ TIMEOUT_SECONDS = 30
 
 @lru_cache(maxsize=1)
 def client() -> OpenAI:
-    return OpenAI(api_key=os.environ["SARVAM_API_KEY"], base_url=BASE_URL, timeout=TIMEOUT_SECONDS, max_retries=4)
+    # 2 retries (429s, 5xx, timeouts) at most: a WhatsApp reply waits on this, and an extraction can make 2 calls.
+    return OpenAI(api_key=os.environ["SARVAM_API_KEY"], base_url=BASE_URL, timeout=TIMEOUT_SECONDS, max_retries=2)
 
 
 def _reasoning(level: Optional[str] = None) -> dict:
