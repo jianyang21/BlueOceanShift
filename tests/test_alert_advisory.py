@@ -133,28 +133,21 @@ def test_item_sales(shop):
     [f] = shop.tick(at(22, 1))
     assert f.text == ("Maggi Noodles 70g sales are slipping: 140 pcs in the last 7 days, 33% fewer than the "
                       "7 days before (210 pcs).")
-    assert shop.stored("sales", SKU)[FRI - timedelta(days=1)] == 20
+    assert shop.stored("sales", SKU) == {}                                  # bills are queried, never stored
 
 
-def test_history_is_computed_once_and_only_recent_days_are_recomputed(shop):
+def test_sales_history_comes_straight_from_bills(shop):
     two_weeks(shop, 1000, 1000)
     mt = metric("sales")
     with series.connect() as conn:
         first = series.history(conn, mt, shop.business_id, None, FRI - timedelta(days=14), FRI)
     assert len(first) == 15 and first[FRI - timedelta(days=3)] == 1000 and first[FRI] == 0
-    assert shop.stored("sales") == first                                   # all 15 days stored
 
-    shop.bill(FRI - timedelta(days=3), 500)                                # late bill on an old (final) day
-    shop.bill(FRI - timedelta(days=1), 500)                                # ... and on yesterday
+    shop.bill(FRI - timedelta(days=10), 500)                               # a bill back-dated 10 days
     with series.connect() as conn:
         again = series.history(conn, mt, shop.business_id, None, FRI - timedelta(days=14), FRI)
-    assert again[FRI - timedelta(days=1)] == 1500                          # yesterday is always recomputed
-    assert again[FRI - timedelta(days=3)] == 1000                          # an old day is read, not rescanned
-
-    series.invalidate(shop.business_id, FRI - timedelta(days=3))           # what a back-dated bill does
-    with series.connect() as conn:
-        fixed = series.history(conn, mt, shop.business_id, None, FRI - timedelta(days=14), FRI)
-    assert fixed[FRI - timedelta(days=3)] == 1500
+    assert again[FRI - timedelta(days=10)] == 1500                         # seen at once, nothing to clear
+    assert shop.stored("sales") == {}
 
 
 def test_stock_history_starts_today_and_then_trends(shop):

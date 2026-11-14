@@ -60,23 +60,21 @@ Inventory thresholds wait for `workflows.inventory.metric_value()`.
 
 ```
 alert_runner ─► claim due alerts (SKIP LOCKED) ─► series.history() ─► detector ─► template ─► fire_alert
-                                                        │
-                                  daily_metrics: one number per shop, metric, item, day
 ```
 
 | Metric | Source | Per item | History |
 |---|---|---|---|
-| `sales` | bills (`sales` / `sale_items`) | qty sold | backfilled from bills |
-| `collections` | UPI `transactions` | - | backfilled |
-| `failed_payments` | UPI `transactions` | - | backfilled |
-| `stock` | `inventory.qty_on_hand` | required | read each night from the day it is first watched |
+| `sales` | bills (`sales` / `sale_items`) | qty sold | queried from bills |
+| `collections` | UPI `transactions` | - | queried |
+| `failed_payments` | UPI `transactions` | - | queried |
+| `stock` | `inventory.qty_on_hand` | required | a reading kept each night, from the day it is first watched |
 
 Patterns: `declining` / `increasing` (last N days against the N before), `anomaly` (today against the same
 weekday over 8 weeks), `volatile` (day-to-day swings grew). The detectors are pure functions in
 `workflows/alerts/detectors.py`; to watch a new metric, add one entry to `workflows/alerts/advisory_metrics.py`.
-Each past day is computed from the source rows once and stored; after that only today and yesterday are
-recomputed. A bill saved with an older date clears that day so it is recomputed. Several runners can run at
-once: each due alert is claimed by exactly one. After pulling this, re-apply `db/schema.sql` (adds `daily_metrics`).
+Sales and UPI history is queried straight from bills and payments, so nothing needs updating when a bill is
+edited or back-dated. Stock readings live in `daily_metrics`, which the runner creates by itself. Several
+runners can run at once: each due alert is claimed by exactly one.
 
 ### Environment variables
 
