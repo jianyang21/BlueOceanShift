@@ -138,6 +138,11 @@ CREATE INDEX IF NOT EXISTS idx_alerts_threshold_lookup
     ON alerts (business_id, (rule->>'entity'), (rule->>'metric'))
     WHERE alert_type = 'threshold' AND is_active;
 
+-- Advisory alerts: "which advisory alerts in this business watch metric X?"
+CREATE INDEX IF NOT EXISTS idx_alerts_advisory_lookup
+    ON alerts (business_id, (rule->>'metric'))
+    WHERE alert_type = 'advisory' AND is_active;
+
 -- "Which alerts name person X?"  (visible_ppl @> '["Ravi"]')
 CREATE INDEX IF NOT EXISTS idx_alerts_visible_ppl
     ON alerts USING GIN (visible_ppl jsonb_path_ops);
@@ -161,6 +166,21 @@ CREATE TABLE IF NOT EXISTS alert_unsubscribes (
     user_id        VARCHAR(64)  NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     PRIMARY KEY (alert_id, user_id)
+);
+
+-- One number per day for each series an advisory alert watches (workflows/alerts/series.py).
+-- The nightly advisory check reads its history from here instead of re-scanning bills / payments.
+--   entity = '' for the whole business, else the item's sku.
+-- Flow metrics (sales, collections) are computed from the source rows once per past day;
+-- level metrics (stock) are a reading taken each night, so their history starts when they are first watched.
+CREATE TABLE IF NOT EXISTS daily_metrics (
+    business_id    VARCHAR(64)    NOT NULL REFERENCES businesses(business_id) ON DELETE CASCADE,
+    metric         VARCHAR(32)    NOT NULL,
+    entity         VARCHAR(64)    NOT NULL DEFAULT '',
+    day            DATE           NOT NULL,
+    value          NUMERIC(14,3)  NOT NULL,
+    updated_at     TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (business_id, metric, entity, day)
 );
 
 -- =========================================================================
