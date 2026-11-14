@@ -286,9 +286,6 @@ def load(conn, business_id: str, txns: list[Txn], planned: list[Planned], reset:
     if reset:
         conn.execute("DELETE FROM transactions WHERE business_id = %s AND is_synthetic", (business_id,))
         conn.execute("DELETE FROM planned_payments WHERE business_id = %s AND is_synthetic", (business_id,))
-        # past days' UPI totals change, so the advisory history stored from them is out of date
-        conn.execute("DELETE FROM daily_metrics WHERE business_id = %s AND metric IN ('collections', "
-                     "'failed_payments')", (business_id,))
     elif conn.execute("SELECT 1 FROM transactions WHERE business_id = %s LIMIT 1", (business_id,)).fetchone():
         raise SystemExit(f"{business_id} already has transactions; add --reset to replace the synthetic ones.")
     with conn.cursor().copy(f"COPY transactions ({COLUMNS}) FROM STDIN") as copy:

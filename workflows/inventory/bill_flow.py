@@ -405,18 +405,6 @@ def _when(parsed) -> dt.datetime:
     return dt.datetime.combine(day, now.time())
 
 
-def _forget_sales_day(merchant_id, day) -> None:
-    """A bill changed sales on a day older than yesterday: advisory history (daily_metrics) stored that day's
-    total already, so drop it to be recomputed. Today and yesterday are recomputed every night anyway."""
-    if day is None or day >= dt.date.today() - dt.timedelta(days=1):
-        return
-    try:
-        from workflows.alerts.series import invalidate
-        invalidate(merchant_id, day, source="sales")
-    except Exception as e:          # never undo a saved bill over this; the next check just has an old total
-        print(f"[advisory history] {merchant_id} {day}: {e!r}", flush=True)
-
-
 def ingest(eid, parsed, merchant_id, employee_id, source_file) -> str:
     lines = [ln for ln in parsed["lines"] if ln["sku"] and ln["qty"]]
     conn = db()
@@ -460,8 +448,6 @@ def ingest(eid, parsed, merchant_id, employee_id, source_file) -> str:
                      ln.get("batch"), exp))
         conn.execute("UPDATE bill_extractions SET status='ingested', ingested_ref=%s, ingested_at=now() "
                      "WHERE extraction_id=%s", (ref, eid))
-    if parsed["direction"] == "sale":
-        _forget_sales_day(merchant_id, when.date())
     return ref
 
 
@@ -480,12 +466,8 @@ def undo_last(who: Sender) -> str:
     if not who.manager and float(age_s) > UNDO_MINUTES * 60:
         return f"Bill #{eid} was saved more than {UNDO_MINUTES} min ago - please ask the owner to undo it."
     skus = [ln["sku"] for ln in (validated or {}).get("lines", []) if ln.get("sku")]
-    sale_day = db().execute("SELECT s.ts::date FROM bill_extractions b JOIN sales s ON s.sale_id = b.ingested_ref "
-                            "WHERE b.extraction_id=%s", (eid,)).fetchone()
     with stock_alerts.watch(who.merchant_id, skus):
         res = db().execute("SELECT undo_bill(%s)", (eid,)).fetchone()[0]
-    if res == "undone" and sale_day:
-        _forget_sales_day(who.merchant_id, sale_day[0])
     if res != "undone":
         return f"Could not undo bill #{eid} ({res})."
     for ln in (validated or {}).get("lines", []):      # whatever this bill taught the memory is no longer trusted

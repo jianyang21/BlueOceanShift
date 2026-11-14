@@ -6,8 +6,9 @@
     failed_payments  flow   no         transactions (UPI)            number of failed customer payments
     stock            level  required   inventory                     qty_on_hand, read each night
 
-flow  = a total per day. Any past day can be computed from the source rows, so history is backfilled.
-level = a reading of "now". Past days can't be read back, so history starts the day it is first watched.
+flow  = a total per day, computed from the source rows whenever it's needed (full history from day one).
+level = a reading of "now". Past days can't be read back, so a reading is kept each night from the day the
+        series is first watched (in daily_metrics, which workflows/alerts/series.py creates on its own).
 
 To add a metric: write a SeriesMetric below. Detectors, the series store and the runner don't change.
 """
