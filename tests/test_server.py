@@ -141,6 +141,7 @@ def bot(monkeypatch):
     monkeypatch.delattr(srv.inventory, "handle", raising=False)
     monkeypatch.setattr(srv, "handle_team_command", lambda text, principal: None)  # not a team command
     monkeypatch.setattr(srv, "finance_handle", lambda text, phone: "Sales today: ₹12,340 from 86 payments.")
+    monkeypatch.setattr(srv, "finance_if_money", lambda text, phone: None)  # Fallback: not a money question
 
     def set_category(category):
         monkeypatch.setattr(srv, "classify", lambda text: category)
@@ -235,3 +236,17 @@ def test_rate_limit_notice_only_for_registered_users(bot, monkeypatch):
     monkeypatch.setattr(srv, "get_principal", lambda phone: None)
     srv.send_rate_limit_notice("919999999999")
     assert bot.sender.sent == [(PHONE, srv.TOO_MANY_REPLY)]
+
+
+def test_money_question_filed_under_fallback_still_gets_a_finance_answer(bot, monkeypatch):
+    bot.category("Fallback")
+    reply = "Top customers this month:\n1. Selvi: ₹4,560"
+    monkeypatch.setattr(srv, "finance_if_money", lambda text, phone: reply)
+    out = srv.handle_message(PHONE, "Dev", "Who are my top customers this month?")
+    assert out.reply == reply
+
+
+def test_fallback_check_failing_still_gets_help(bot, monkeypatch):
+    bot.category("Fallback")
+    monkeypatch.setattr(srv, "finance_if_money", boom)
+    assert srv.handle_message(PHONE, "Dev", "hi").reply == srv.HELP_REPLY
