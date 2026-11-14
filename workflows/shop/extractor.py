@@ -3,7 +3,6 @@ other extractors: schema in the system prompt, one repair retry). Short on purpo
 from __future__ import annotations
 
 import json
-import os
 from typing import Optional
 
 from dotenv import load_dotenv
