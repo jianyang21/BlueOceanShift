@@ -34,6 +34,9 @@ from whatsapp.voice import MAX_SECONDS, VoiceError, VoiceTooLong, transcribe_url
 from workflows.alerts import process_alert
 from workflows.finance import handle as finance_handle
 from workflows.finance.handler import answer_if_money_question as finance_if_money
+from workflows.shop import answer_if_shop_question as shop_if_question
+from workflows.shop import handle as shop_handle
+from workflows.shop import handle_command as shop_command
 from workflows.alerts.notify import is_stop, stop_latest
 from workflows.team import handle_command as handle_team_command
 
@@ -50,14 +53,13 @@ _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="wa-worker")
 _auth_header_logged = False
 
 HELP_REPLY = (
-    "I can answer questions about your UPI sales and set alerts and reminders. "
-    "Answers about stock are coming soon.\n"
+    "I can answer questions about your UPI sales and your stock, record a sale you tell me about, "
+    "and set alerts and reminders.\n"
     "Try:\n"
     '- "How much did I collect today?"\n'
-    '- "This week vs last week"\n'
+    '- "What\'s running low?"\n'
     '- "Remind me at 6 pm to call the supplier"'
 )
-INVENTORY_SOON_REPLY = "Inventory answers are coming soon."
 ERROR_REPLY = "Sorry, something went wrong on our side. Please try again in a minute."
 TOO_MANY_REPLY = "You're sending messages too fast. Please wait a minute and try again."
 VOICE_EMPTY_REPLY = "I couldn't hear anything in that voice note. Please try again, or type your message."
@@ -120,18 +122,19 @@ def _finance(text: str, phone: str) -> str:
 
 def _inventory(text: str, phone: str) -> str:
     # Owned by the inventory teammate. Agreed contract: workflows.inventory.handle(text, phone) -> str.
+    # Until it exists, stock questions are answered from its tables by workflows.shop.
     handle = getattr(inventory, "handle", None)
-    return handle(text, phone) if handle else INVENTORY_SOON_REPLY
+    return handle(text, phone) if handle else shop_handle(text, phone)
 
 
 def _fallback(text: str, phone: str) -> str:
-    # The classifier sometimes files money questions under Fallback ("who are my top customers?", Tanglish
-    # like "nethu evlo vandhuchu?"), so ask the finance reader once more before sending the help text.
-    # Costs one Groq call on real fallbacks; any error there just means the help text.
+    # The classifier sometimes files money or stock questions under Fallback ("who are my top customers?",
+    # Tanglish like "nethu evlo vandhuchu?"), so ask the finance reader, then (for shops with stock data) the
+    # stock reader, before sending the help text. Any error there just means the help text.
     try:
-        reply = finance_if_money(text, phone)
+        reply = finance_if_money(text, phone) or shop_if_question(text, phone)
     except Exception:
-        log.exception("finance check on a Fallback message failed")
+        log.exception("finance/stock check on a Fallback message failed")
         reply = None
     return reply or HELP_REPLY
 
@@ -179,6 +182,8 @@ def handle_message(sender: str, name: str, text: str) -> Outcome:
                 out.reply = stop_latest(sender)
             elif (team_reply := handle_team_command(text, principal)) is not None:
                 out.category, out.reply = "Team", team_reply  # business choice / team changes
+            elif (sale_reply := shop_command(text, principal)) is not None:
+                out.category, out.reply = "Shop", sale_reply  # a sale told by message, or its YES
             else:
                 out.category = classify(text)
                 lap("classify")
