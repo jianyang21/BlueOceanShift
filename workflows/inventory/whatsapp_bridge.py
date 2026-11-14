@@ -11,6 +11,7 @@ whatsapp/server.py is used as it is. This adds one check in front of its /webhoo
                                                                   "top selling this week") - answered from the DB
     anything else                                -> whatsapp/server.py exactly as before (STOP, orchestrator,
                                                                   alerts workflow)
+GET /d/<token> serves the shop dashboard linked from the Sunday report (dashboard.py).
 INVENTORY_ALERTS=cdc also starts the Debezium stream reader (stock_alerts.run_cdc) in this process.
 """
 from __future__ import annotations
@@ -28,10 +29,11 @@ from flask import request
 from whatsapp import server as wa          # the team's server, unchanged
 from whatsapp.sender import send_text
 from rbac import normalize_phone
-from workflows.inventory import ask, bill_flow, chat, stock_alerts
+from workflows.inventory import ask, bill_flow, chat, dashboard, stock_alerts, weekly_report
 from workflows.inventory.vision import CACHE
 
 app = wa.app
+app.register_blueprint(dashboard.bp)      # /d/<token>: the shop dashboard (owners, from the weekly report)
 INBOX = CACHE.parent / "inbox"
 MEDIA_TYPES = {"image": ".jpg", "file": ".pdf"}
 
@@ -123,6 +125,7 @@ def _cdc_forever():
 if __name__ == "__main__":
     from workflows.alerts import reminders
     reminders.start_background()            # daily "still below" reminders (inline and cdc mode)
+    weekly_report.start_background()        # Sunday-night shop report to owners
     if stock_alerts.MODE == "cdc":
         threading.Thread(target=_cdc_forever, daemon=True).start()
     print(f"Listening on http://localhost:3000  (inbound: /webhooks/inbound)  inventory alerts: {stock_alerts.MODE}",

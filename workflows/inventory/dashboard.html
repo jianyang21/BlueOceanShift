@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Shop Report</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{
+  --bg:#f5f4f0; --card:#ffffff; --ink:#1d1d1b; --muted:#6b6a65; --line:#e6e3dc;
+  --accent:#0b6e4f; --accent-soft:#e3f1ea; --warn:#b4471c; --warn-soft:#fbeae2; --amber:#9a6a00; --amber-soft:#fbf2dc;
+  --bar:#0b6e4f; --bar2:#c9b27c; --up:#0b7a3e; --down:#b4302a; --shadow:0 1px 2px rgba(0,0,0,.05);
+  --heat0:#f1efe9; --heat1:#0b6e4f;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#121311; --card:#1c1d1a; --ink:#ecebe6; --muted:#a3a29b; --line:#2d2e2a;
+    --accent:#4cc28e; --accent-soft:#16301f; --warn:#f08a5d; --warn-soft:#3a2016; --amber:#e3b44c; --amber-soft:#33290f;
+    --bar:#4cc28e; --bar2:#8a7a52; --up:#5fd08f; --down:#ff7b72; --shadow:none; --heat0:#24251f; --heat1:#4cc28e; }
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.45 Inter,"Noto Sans Tamil",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px 48px;min-width:0}
+.chartbox canvas{max-width:100%}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 16px 10px;margin:0 -16px;border-bottom:1px solid var(--line)}
+h1{font-size:20px;margin:0;overflow-wrap:anywhere;font-weight:700;letter-spacing:-.01em}
+.ta{font-family:"Noto Sans Tamil",sans-serif;color:var(--muted);font-weight:400}
+.sub{color:var(--muted);font-size:13px;margin-top:2px}
+.tabs{display:flex;gap:6px;margin-top:10px;overflow-x:auto;scrollbar-width:none}
+.tab{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer;white-space:nowrap}
+.tab[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+section{min-width:0;overflow-wrap:anywhere;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px;box-shadow:var(--shadow)}
+h2{font-size:16px;margin:0 0 4px;font-weight:650}
+.hint{color:var(--muted);font-size:13px;margin:0 0 12px}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+@media (min-width:560px){.kpis{grid-template-columns:repeat(4,1fr)}}
+.kpi{min-width:0;background:var(--bg);border-radius:10px;padding:10px 12px}
+.kpi b{display:block;font-size:22px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px;color:var(--muted)}
+.chg{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.chg.up{color:var(--up)} .chg.down{color:var(--down)}
+ol.ins{list-style:none;margin:0;padding:0;counter-reset:i}
+ol.ins li{counter-increment:i;position:relative;padding:10px 0 10px 38px;border-top:1px solid var(--line)}
+ol.ins li:first-child{border-top:0}
+ol.ins li::before{content:counter(i);position:absolute;left:0;top:10px;width:26px;height:26px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:14px;display:grid;place-items:center}
+.act{display:inline-block;margin-top:6px;background:var(--accent-soft);color:var(--accent);border-radius:8px;padding:3px 9px;font-size:14px;font-weight:600}
+.warn{background:var(--warn-soft);border-color:transparent}
+.warn h2{color:var(--warn)}
+.big{font-size:28px;font-weight:750;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.toggle{display:inline-flex;background:var(--bg);border-radius:10px;padding:3px;margin:0 0 12px}
+.toggle button{border:0;background:none;font:inherit;font-size:14px;padding:6px 12px;border-radius:8px;color:var(--muted);cursor:pointer}
+.toggle button[aria-pressed=true]{background:var(--card);color:var(--ink);font-weight:600;box-shadow:var(--shadow)}
+.rows{display:flex;flex-direction:column;gap:2px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 6px;border-radius:8px;cursor:pointer;align-items:center}
+.row:hover,.row:focus-visible{background:var(--bg);outline:none}
+.row .n{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .v{font-weight:650;font-variant-numeric:tabular-nums;text-align:right}
+.row .meta{grid-column:1/-1;font-size:13px;color:var(--muted)}
+.track{grid-column:1/-1;height:8px;background:var(--bg);border-radius:4px;overflow:hidden}
+.fill{height:100%;background:var(--bar);border-radius:4px}
+.fill.alt{background:var(--warn)}
+.pill{font-size:12px;font-weight:650;border-radius:6px;padding:1px 7px;background:var(--amber-soft);color:var(--amber);margin-left:6px}
+.empty{color:var(--muted);font-size:14px;padding:6px 0}
+.chartbox{position:relative;height:220px}
+.heat{display:grid;grid-template-columns:30px repeat(18,minmax(0,1fr));gap:2px;font-size:10px;color:var(--muted);min-width:0}
+.heat .hl{white-space:nowrap;overflow:visible}
+.heat div{aspect-ratio:1;border-radius:3px}
+.heat .lab{aspect-ratio:auto;display:flex;align-items:center}
+.heat .hl{aspect-ratio:auto;text-align:center}
+.mix{display:flex;height:28px;border-radius:8px;overflow:hidden;margin:6px 0 10px}
+.mix div{height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+input[type=search]{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.note{color:var(--muted);font-size:13px;margin-top:18px}
+/* item sheet */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:88vh;overflow:auto;background:var(--card);border-radius:18px 18px 0 0;padding:18px 16px 32px;transform:translateY(100%);transition:transform .25s ease;z-index:21;max-width:760px;margin:0 auto}
+.open .scrim{opacity:1;pointer-events:auto}.open .sheet{transform:none}
+.close{float:right;border:0;background:var(--bg);color:var(--ink);font:inherit;border-radius:999px;width:34px;height:34px;cursor:pointer}
+.facts{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:12px 0}
+.loading{opacity:.5;transition:opacity .2s}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <header>
+    <h1 id="shop">Shop report</h1>
+    <div class="sub" id="when">Loading…</div>
+    <div class="tabs" role="group" aria-label="Period">
+      <button class="tab" data-p="week" aria-pressed="true">This week</button>
+      <button class="tab" data-p="month" aria-pressed="false">This month</button>
+      <button class="tab" data-p="quarter" aria-pressed="false">3 months</button>
+      <button class="tab" data-p="year" aria-pressed="false">1 year</button>
+    </div>
+  </header>
+
+  <section><h2 id="ins-title">In 5 points</h2><ol class="ins" id="insights"></ol></section>
+
+  <section>
+    <h2>How the shop did</h2>
+    <p class="hint" id="cmp"></p>
+    <div class="kpis" id="kpis"></div>
+  </section>
+
+  <section class="warn">
+    <h2>Money you're missing</h2>
+    <p class="hint">Sales lost because an item had run out, and money customers still owe you.</p>
+    <div class="big" id="lost-total"></div>
+    <div class="hint" id="lost-sub"></div>
+    <div class="rows" id="lost"></div>
+    <h2 style="margin-top:16px">Pending on khata</h2>
+    <div class="rows" id="khata"></div>
+  </section>
+
+  <section>
+    <h2>Top 5 items</h2>
+    <p class="hint">Tap an item to see its own page.</p>
+    <div class="toggle" role="group" data-t="top">
+      <button data-v="earned" aria-pressed="true">Earned most</button>
+      <button data-v="sold" aria-pressed="false">Sold most</button>
+    </div>
+    <div class="rows" id="top"></div>
+  </section>
+
+  <section>
+    <h2>Bottom 5 items</h2>
+    <p class="hint">Items taking shelf space and money for little return.</p>
+    <div class="toggle" role="group" data-t="bottom">
+      <button data-v="earned" aria-pressed="true">Earned least</button>
+      <button data-v="sold" aria-pressed="false">Sold least</button>
+    </div>
+    <div class="rows" id="bottom"></div>
+  </section>
+
+  <section>
+    <h2>Sells a lot, earns little</h2>
+    <p class="hint" id="thin-hint">Popular items with a small margin. Keep them in stock, but don't push them: sell higher-margin items next to them.</p>
+    <div class="rows" id="thin"></div>
+    <h2 style="margin-top:16px">Earnings that fell</h2>
+    <p class="hint" id="drop-hint"></p>
+    <div class="rows" id="drops"></div>
+  </section>
+
+  <section>
+    <h2>Sales day by day</h2>
+    <p class="hint">Festival days are marked in gold.</p>
+    <div class="chartbox"><canvas id="daily"></canvas></div>
+  </section>
+
+  <section>
+    <h2>When customers come</h2>
+    <p class="hint">Average sales by day and hour. Darker = busier. Plan staff and restocking around it.</p>
+    <div class="chartbox" style="height:170px"><canvas id="days"></canvas></div>
+    <div class="heat" id="heat" style="margin-top:14px"></div>
+  </section>
+
+  <section>
+    <h2>How customers pay</h2>
+    <div class="mix" id="mix"></div>
+    <div class="legend" id="mix-legend"></div>
+  </section>
+
+  <section>
+    <h2>Look up any item</h2>
+    <input type="search" id="q" placeholder="Type an item: rice, பூண்டு, milk…" autocomplete="off">
+    <div class="rows" id="found" style="margin-top:8px"></div>
+  </section>
+
+  <p class="note" id="note"></p>
+</div>
+
+<div id="sheetWrap">
+  <div class="scrim" id="scrim"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="it-name">
+    <button class="close" id="close" aria-label="Close">✕</button>
+    <h2 id="it-name"></h2>
+    <div class="ta" id="it-ta"></div>
+    <div class="facts" id="it-facts"></div>
+    <div class="chartbox"><canvas id="it-chart"></canvas></div>
+    <p class="hint" id="it-prices" style="margin-top:12px"></p>
+  </div>
+</div>
+
+<script>
+const base = location.pathname.replace(/\/$/, "");
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let rep = null, period = "week", charts = {}, toggles = {top: "earned", bottom: "earned"};
+
+function inr(x, short = true) {
+  x = Number(x || 0);
+  if (short && Math.abs(x) >= 1e7) return "₹" + (x / 1e7).toFixed(2) + " Cr";
+  if (short && Math.abs(x) >= 1e5) return "₹" + (x / 1e5).toFixed(2) + " L";
+  return (x < 0 ? "-₹" : "₹") + Math.round(Math.abs(x)).toLocaleString("en-IN");
+}
+const num = x => Number(x).toLocaleString("en-IN", {maximumFractionDigits: 2});
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function chg(p) {
+  if (p == null) return el("span", "chg", "no earlier data");
+  const e = el("span", "chg " + (p > 0 ? "up" : p < 0 ? "down" : ""), (p > 0 ? "▲ " : p < 0 ? "▼ " : "") + Math.abs(p) + "%");
+  return e;
+}
+function itemName(r) { return r.ta ? `${r.name} (${r.ta})` : r.name; }
+
+function rowsInto(id, items, valueOf, metaOf, max, alt) {
+  const box = $(id); box.replaceChildren();
+  if (!items.length) { box.append(el("div", "empty", "Nothing to show for this period.")); return; }
+  const top = max ?? Math.max(...items.map(r => Math.abs(valueOf(r).n)), 1);
+  for (const r of items) {
+    const v = valueOf(r), row = el("div", "row");
+    row.tabIndex = 0; row.setAttribute("role", "button");
+    row.append(el("div", "n", itemName(r)), el("div", "v", v.t));
+    if (metaOf) row.append(el("div", "meta", metaOf(r)));
+    const tr = el("div", "track"), f = el("div", "fill" + (alt ? " alt" : ""));
+    f.style.width = Math.max(2, 100 * Math.abs(v.n) / top) + "%"; tr.append(f); row.append(tr);
+    if (r.sku) { row.onclick = () => openItem(r.sku); row.onkeydown = e => { if (e.key === "Enter") openItem(r.sku); }; }
+    box.append(row);
+  }
+}
+
+function renderTop() {
+  const t = toggles.top, list = t === "earned" ? rep.top_earned : rep.top_sold;
+  rowsInto("top", list, r => t === "earned" ? {n: r.earned || 0, t: inr(r.earned)} : {n: r.revenue, t: inr(r.revenue)},
+    r => t === "earned" ? `Sold ${inr(r.revenue)} · ${r.margin ?? "–"}% margin` : `${num(r.qty)} ${r.unit} sold` + (r.earned != null ? ` · earned ${inr(r.earned)}` : ""));
+  const b = toggles.bottom, low = b === "earned" ? rep.least_earned : rep.least_sold;
+  rowsInto("bottom", low, r => b === "earned" ? {n: r.earned || 0, t: inr(r.earned)} : {n: r.revenue, t: r.revenue ? inr(r.revenue) : "No sales"},
+    r => b === "earned" ? `Sold ${inr(r.revenue)} · ${r.margin ?? "–"}% margin` : (r.qty ? `${num(r.qty)} ${r.unit} sold` : "Not sold in this period"),
+    null, true);
+}
+
+function render() {
+  const p = rep.period, t = rep.totals;
+  document.title = rep.shop + " – Shop Report";
+  $("shop").replaceChildren(document.createTextNode(rep.shop + " "), el("span", "ta", rep.shop_ta || ""));
+  $("when").textContent = p.label + (p.is_latest_data ? "" : " · latest data available");
+  $("ins-title").textContent = {week: "This week in 5 points", month: "This month in 5 points", quarter: "These 3 months in 5 points", year: "This year in 5 points"}[p.kind];
+  const ol = $("insights"); ol.replaceChildren();
+  for (const i of rep.insights) { const li = el("li", null, i.text); if (i.action) { li.append(document.createElement("br"), el("span", "act", "→ " + i.action)); } ol.append(li); }
+
+  $("cmp").textContent = `Compared with ${p.compared_with}.`;
+  const k = $("kpis"); k.replaceChildren();
+  const kpi = (big, label, change) => { const d = el("div", "kpi"); d.append(el("b", null, big), el("span", null, label + " ")); if (change !== undefined) d.append(chg(change)); k.append(d); };
+  kpi(inr(t.revenue), "Sales", t.revenue_change);
+  kpi(t.margin == null ? "–" : inr(t.earned), "Earned on items", t.margin == null ? undefined : t.earned_change);
+  kpi(t.margin == null ? "–" : t.margin + "%", "Margin");
+  kpi(num(t.bills), `Bills · avg ${inr(t.avg_bill)}`);
+
+  const L = rep.lost_sales;
+  $("lost-total").textContent = inr(L.total, false);
+  $("lost-sub").textContent = L.total ? `lost to stock-outs (${L.times} times a customer asked for something we didn't have)` : "No sales lost to stock-outs.";
+  rowsInto("lost", L.items.slice(0, 5), r => ({n: r.value, t: inr(r.value)}), r => `Asked for ${r.times} time${r.times > 1 ? "s" : ""} when out of stock`, null, true);
+  const kh = rep.khata, kb = $("khata"); kb.replaceChildren();
+  if (!kh.customers) kb.append(el("div", "empty", "Nobody owes you money."));
+  else {
+    rowsInto("khata", kh.top.slice(0, 5), r => ({n: r.balance, t: inr(r.balance)}), r => r.days != null ? `Last entry ${r.days} day${r.days === 1 ? "" : "s"} ago` : "", null, true);
+    kb.prepend(el("div", "hint", `${inr(kh.total, false)} from ${kh.customers} customer${kh.customers > 1 ? "s" : ""}. Largest:`));
+  }
+
+  renderTop();
+  const shopM = t.margin;
+  rowsInto("thin", rep.busy_thin, r => ({n: r.revenue, t: inr(r.revenue)}), r => `Earns only ${r.margin}% (shop average ${shopM}%)`);
+  if (!rep.busy_thin.length) $("thin").replaceChildren(el("div", "empty", "No popular item has an unusually small margin."));
+  $("drop-hint").textContent = `Items that earned at least 20% less than in ${p.compared_with}. Check their buying and selling price.`;
+  rowsInto("drops", rep.earning_drops, r => ({n: r.change, t: inr(r.change)}), r => `Earned ${inr(r.earned)}, was ${inr(r.before)}`, null, true);
+  if (!rep.earning_drops.length) $("drops").replaceChildren(el("div", "empty", "No item's earnings fell sharply."));
+
+  drawDaily(); drawDays(); drawHeat(); drawMix();
+  $("note").textContent = "Earned = selling price minus what you paid for the item, on the day it was sold. Rent and salaries are not included."
+    + (rep.made_in_house_note ? " Things you make yourself (no purchase price) show sales only." : "");
+}
+
+function drawDaily() {
+  const d = rep.daily, gold = css("--amber"), ink = css("--bar");
+  charts.daily?.destroy();
+  charts.daily = new Chart($("daily"), {
+    type: rep.period.days > 31 ? "line" : "bar",
+    data: {labels: d.map(x => x.date), datasets: [{data: d.map(x => x.revenue), borderColor: ink, backgroundColor: d.map(x => x.festival ? gold : ink),
+      pointBackgroundColor: d.map(x => x.festival ? gold : ink), pointRadius: d.map(x => x.festival ? 4 : 0), borderWidth: 2, tension: .25, borderRadius: 4}]},
+    options: {maintainAspectRatio: false, plugins: {legend: {display: false}, tooltip: {callbacks: {
+        title: c => new Date(d[c[0].dataIndex].date).toLocaleDateString("en-IN", {weekday: "short", day: "numeric", month: "short"}),
+        label: c => inr(c.raw, false) + ` · ${d[c.dataIndex].bills} bills`,
+        afterLabel: c => d[c.dataIndex].festival || ""}}},
+      scales: {x: {ticks: {color: css("--muted"), maxTicksLimit: 7, callback: (v, i) => new Date(d[i].date).toLocaleDateString("en-IN", {day: "numeric", month: "short"})}, grid: {display: false}},
+               y: {ticks: {color: css("--muted"), callback: v => inr(v)}, grid: {color: css("--line")}}}}});
+}
+
+const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+function drawDays() {
+  const b = rep.heatmap.by_day; charts.days?.destroy();
+  const mx = Math.max(...b.map(x => x.avg));
+  charts.days = new Chart($("days"), {type: "bar",
+    data: {labels: DOW, datasets: [{data: b.map(x => x.avg), backgroundColor: b.map(x => x.avg === mx ? css("--accent") : css("--bar2")), borderRadius: 6}]},
+    options: {maintainAspectRatio: false, plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => "Average " + inr(c.raw, false)}}},
+      scales: {x: {ticks: {color: css("--muted")}, grid: {display: false}}, y: {ticks: {color: css("--muted"), callback: v => inr(v)}, grid: {color: css("--line")}}}}});
+}
+
+function drawHeat() {
+  const h = $("heat"); h.replaceChildren();
+  const hours = [...Array(18).keys()].map(i => i + 6), cells = {};
+  for (const c of rep.heatmap.cells) cells[c.dow + "-" + c.hour] = c.avg;
+  const mx = Math.max(1, ...Object.values(cells));
+  h.append(el("div", "lab"));
+  for (const hr of hours) h.append(el("div", "hl", hr % 3 === 0 ? (hr % 12 || 12) + (hr < 12 ? "a" : "p") : ""));
+  for (let d = 1; d <= 7; d++) {
+    h.append(el("div", "lab", DOW[d - 1]));
+    for (const hr of hours) {
+      const v = cells[d + "-" + hr] || 0, c = el("div");
+      c.style.background = v ? `color-mix(in srgb, ${css("--heat1")} ${Math.round(12 + 88 * v / mx)}%, ${css("--heat0")})` : css("--heat0");
+      c.title = `${DOW[d - 1]} ${hr}:00 – average ${inr(v, false)}`;
+      h.append(c);
+    }
+  }
+}
+
+const PAY = {upi: ["UPI", "--accent"], cash: ["Cash", "--bar2"], khata: ["Khata (credit)", "--warn"], card: ["Card", "--amber"]};
+function drawMix() {
+  const m = rep.pay_mix, total = m.reduce((s, x) => s + x.amount, 0) || 1, bar = $("mix"), lg = $("mix-legend");
+  bar.replaceChildren(); lg.replaceChildren();
+  for (const x of m) {
+    const [label, color] = PAY[x.mode] || [x.mode, "--muted"], share = Math.round(100 * x.amount / total);
+    const s = el("div"); s.style.width = (100 * x.amount / total) + "%"; s.style.background = css(color); s.title = `${label}: ${inr(x.amount, false)}`; bar.append(s);
+    const l = el("span"), d = el("span", "dot"); d.style.background = css(color); l.append(d, `${label} ${share}% · ${inr(x.amount)}`); lg.append(l);
+  }
+}
+
+async function openItem(sku) {
+  $("sheetWrap").classList.add("open");
+  $("it-name").textContent = "Loading…"; $("it-ta").textContent = ""; $("it-facts").replaceChildren(); $("it-prices").textContent = "";
+  const r = await fetch(`${base}/api/item/${encodeURIComponent(sku)}`);
+  if (!r.ok) { $("it-name").textContent = "Couldn't load this item."; return; }
+  const it = await r.json();
+  $("it-name").textContent = it.name; $("it-ta").textContent = it.ta || "";
+  const f = $("it-facts"), fact = (b, s) => { const d = el("div", "kpi"); d.append(el("b", null, b), el("span", null, s)); f.append(d); };
+  const yr = it.months.reduce((a, m) => ({rev: a.rev + m.revenue, earned: a.earned + (m.earned || 0)}), {rev: 0, earned: 0});
+  if (it.stock) fact(`${num(it.stock.qty)} ${it.stock.unit}`, it.stock.days != null ? `in stock · about ${it.stock.days} days` : "in stock");
+  fact(inr(yr.rev), "sold in 12 months");
+  fact(it.made_in_house ? "–" : inr(yr.earned), it.made_in_house ? "made in-house: sales only" : "earned in 12 months");
+  fact(String(it.stockouts.times), "times asked for when out of stock");
+  charts.item?.destroy();
+  const ds = [{label: "Sales", data: it.months.map(m => m.revenue), backgroundColor: css("--bar2"), borderRadius: 4}];
+  if (!it.made_in_house) ds.push({label: "Earned", data: it.months.map(m => m.earned), backgroundColor: css("--accent"), borderRadius: 4});
+  charts.item = new Chart($("it-chart"), {type: "bar", data: {labels: it.months.map(m => m.month), datasets: ds},
+    options: {maintainAspectRatio: false, plugins: {legend: {labels: {color: css("--muted")}}, tooltip: {callbacks: {label: c => `${c.dataset.label}: ${inr(c.raw, false)}`}}},
+      scales: {x: {ticks: {color: css("--muted")}, grid: {display: false}}, y: {ticks: {color: css("--muted"), callback: v => inr(v)}, grid: {color: css("--line")}}}}});
+  const last = it.prices[it.prices.length - 1];
+  if (last) $("it-prices").textContent = `Selling price ${inr(last.sell, false)}` + (last.cost != null && !it.made_in_house ? `, you pay ${inr(last.cost, false)}` : "") +
+    ` (since ${new Date(last.from).toLocaleDateString("en-IN", {day: "numeric", month: "short", year: "numeric"})}).` + (it.prices.length > 1 ? ` Price changed ${it.prices.length - 1} time${it.prices.length > 2 ? "s" : ""} this year.` : "");
+}
+function closeItem() { $("sheetWrap").classList.remove("open"); }
+$("close").onclick = closeItem; $("scrim").onclick = closeItem;
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeItem(); });
+
+$("q").addEventListener("input", e => {
+  const q = e.target.value.trim().toLowerCase(), box = $("found"); box.replaceChildren();
+  if (q.length < 2 || !rep) return;
+  const hits = rep.items.filter(i => i.name.toLowerCase().includes(q) || (i.ta || "").includes(q)).slice(0, 8);
+  if (!hits.length) { box.append(el("div", "empty", "No item with that name.")); return; }
+  for (const i of hits) { const r = el("div", "row"); r.tabIndex = 0; r.append(el("div", "n", itemName(i)), el("div", "v", "›")); r.onclick = () => openItem(i.sku); r.onkeydown = e => { if (e.key === "Enter") openItem(i.sku); }; box.append(r); }
+});
+
+for (const g of document.querySelectorAll(".toggle")) {
+  g.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    for (const x of g.querySelectorAll("button")) x.setAttribute("aria-pressed", x === b);
+    toggles[g.dataset.t] = b.dataset.v; renderTop();
+  });
+}
+for (const t of document.querySelectorAll(".tab")) {
+  t.addEventListener("click", () => {
+    for (const x of document.querySelectorAll(".tab")) x.setAttribute("aria-pressed", x === t);
+    load(t.dataset.p);
+  });
+}
+
+async function load(p) {
+  period = p; $("app").classList.add("loading");
+  try {
+    const r = await fetch(`${base}/api/report?period=${p}`);
+    if (r.status === 403) { location.reload(); return; }
+    rep = await r.json(); render();
+  } catch (e) { $("when").textContent = "Couldn't load the report. Check your internet and pull down to refresh."; }
+  $("app").classList.remove("loading");
+}
+load("week");
+</script>
+</body>
+</html>

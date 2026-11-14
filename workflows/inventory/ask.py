@@ -18,12 +18,13 @@ import datetime as dt
 import math
 import re
 
-from rbac import Permission, authorize, get_principal
+from rbac import Permission, Role, authorize, get_principal
 from workflows.inventory.catalog import load_catalog, suppliers_of
 from workflows.inventory.store import db
 
 ALERT_WORDS = re.compile(r"\b(tell me when|let me know|alert|remind|notify me|warn|ping me|message me|"
                          r"when .* (below|under|above|over|less than|more than|drops?|goes|cross))\b")
+REPORT = re.compile(r"(weekly |shop |my )?(report|dashboard|summary)( please| pls)?")
 REORDER = re.compile(r"\b(what (should|to|do) i (order|buy)|to order|reorder|re-order|running (out|low)|"
                      r"what('s| is)? (low|finishing|over)|low stock|out of stock|shortage|kuraivu|order list)\b|"
                      r"குறைவு|தீர்ந்")
@@ -88,6 +89,8 @@ def kind(text: str, m: str | None = None) -> str | None:
     t = (text or "").strip().lower()
     if not t or ALERT_WORDS.search(t):
         return None
+    if REPORT.fullmatch(t.strip(" ?!.")):
+        return "report"
     if REORDER.search(t):
         return "reorder"
     if SLOW.search(t):
@@ -130,6 +133,11 @@ def answer(phone: str, text: str) -> str | None:
         skus = _items(text, m)[0]
         more = f"\n(+{len(skus) - 8} more - ask for one by name)" if len(skus) > 8 else ""
         return "\n".join(item_line(m, sku) for sku in skus[:8]) + more
+    if k == "report":
+        if d.role is not Role.OWNER:
+            return "The shop report has profit figures, so it goes to the owner only."
+        from workflows.inventory import dashboard, report
+        return report.message(m, dashboard.link(m, d.user_id))
     if k == "unknown_item":
         names = ", ".join(f'"{p}"' for p in _parts(text))
         return f"I couldn't find {names} in your products. Try the name on your price list, or its code (e.g. B004)."
