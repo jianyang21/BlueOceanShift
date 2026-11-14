@@ -34,7 +34,7 @@ def test_numbers_must_be_in_the_message():
 # --------------------------------------------------------------------------- #
 # Integration: Sri Murugan Stores (M001) from the inventory shop data
 # --------------------------------------------------------------------------- #
-OWNER = "919841000099"  # a fake number registered as M001's owner for these tests
+OWNER = "919800000050"  # fake (the seed's 9198000000xx series), registered as M001's owner for these tests
 
 
 @pytest.fixture
