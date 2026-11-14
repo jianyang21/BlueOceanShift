@@ -353,7 +353,8 @@ def item_detail(m: str, sku: str, today: dt.date | None = None) -> dict | None:
     t = shop_today(m, today)
     end = t + dt.timedelta(days=1)
     months = []
-    first = (end.replace(day=1) - dt.timedelta(days=360)).replace(day=1)   # 12 whole months
+    y, mo = divmod(t.year * 12 + t.month - 1 - 11, 12)
+    first = dt.date(y, mo + 1, 1)          # the 12 calendar months ending with t's month, whatever day t is
     a = first
     while a < end:
         b = min((a + dt.timedelta(days=32)).replace(day=1), end)
