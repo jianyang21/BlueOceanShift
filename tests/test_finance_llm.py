@@ -1,4 +1,4 @@
-"""Live: the finance extractor on real Groq calls, and the honest "balance" answer end to end."""
+"""Live: the finance extractor on real Sarvam LLM calls, and the honest "balance" answer end to end."""
 from datetime import datetime
 
 import pytest
@@ -6,7 +6,7 @@ import pytest
 from workflows.finance.extractor import extract_finance_query
 from workflows.finance.queries import TZ
 
-pytestmark = [pytest.mark.llm, pytest.mark.usefixtures("groq_key")]
+pytestmark = [pytest.mark.llm, pytest.mark.usefixtures("llm_key")]
 
 NOW = datetime(2026, 11, 13, 15, 30, tzinfo=TZ)
 

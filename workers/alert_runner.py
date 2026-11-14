@@ -14,8 +14,9 @@ Each tick(now):
                   cooldown_minutes is respected via last_fired_at.
                   Inventory metrics use workflows.inventory.metric_value() if it exists, else are skipped.
   * Advisory    - once a day at ADVISORY_TIME (weekly ones every 7 days): due alerts are claimed with
-                  SKIP LOCKED (so several runners can share them), their daily history is read from
-                  daily_metrics (workflows/alerts/series.py) and checked by the pure detectors in
+                  SKIP LOCKED (so several runners can share them), their daily history comes from
+                  workflows/alerts/series.py (bills / UPI queried directly, stock from nightly readings)
+                  and is checked by the pure detectors in
                   workflows/alerts/detectors.py: declining / increasing / anomaly / volatile. Sales = bills;
                   UPI money is "collections". Stock readings are stored every night for watched items.
 
@@ -44,7 +45,7 @@ from workflows.alerts.models import Operator, ScheduledRule, ThresholdRule
 from workflows.alerts.notify import fire_alert
 from workflows.alerts.schedule import next_run
 from workflows.finance import queries
-from workflows.finance.handler import answer, payments, rupees
+from workflows.finance.handler import answer, counted, payments, rupees
 from workflows.finance.models import FinanceQuery
 
 load_dotenv()
@@ -179,7 +180,7 @@ def _finance_value(rule: ThresholdRule, business_id: str, now: datetime) -> Opti
         return None
     if rule.metric in SALES_METRICS:
         t = queries.sales(business_id, start, end, now)
-        return float(t.amount), f"Today's sales so far: {rupees(t.amount)} from {payments(t.count)}"
+        return float(t.amount), f"Today's sales so far: {rupees(t.amount)} from {counted(t)}"
     if rule.metric in FAILED_METRICS:
         t = queries.failed_payments(business_id, start, end, now)
         return float(t.count), f"{payments(t.count).capitalize()} failed today ({rupees(t.amount)})"

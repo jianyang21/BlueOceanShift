@@ -1,5 +1,5 @@
 """Team member commands. The LLM extractor is replaced by a stub that returns a given MemberCommand;
-see test_team_extractor_llm.py for real Groq calls."""
+see test_team_extractor_llm.py for real Sarvam LLM calls."""
 import uuid
 
 import pytest

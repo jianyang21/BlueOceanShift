@@ -1,7 +1,7 @@
 """
 Finance workflow: handle(text, phone) -> a short WhatsApp reply.
 
-    rbac.authorize(FINANCE_VIEW) -> Groq fills a FinanceQuery -> fixed queries (queries.py) -> reply
+    rbac.authorize(FINANCE_VIEW) -> the LLM fills a FinanceQuery -> fixed queries (queries.py) -> reply
 
 Numbers come only from the queries; the reply never invents any. There's no bank balance in our data,
 so "balance" is answered with what we do know and says plainly that the balance isn't visible.
@@ -43,6 +43,11 @@ def payments(n: int) -> str:
     return f"{n} payment" + ("" if n == 1 else "s")
 
 
+def counted(t: queries.Totals) -> str:
+    """'96 bills' / '1 payment': what a total was made of."""
+    return f"{t.count} {t.noun}" + ("" if t.count == 1 else "s")
+
+
 def change(now_amount: Decimal, before: Decimal, label: str) -> Optional[str]:
     """'8% more than yesterday at this time', or None when there's nothing to compare with."""
     if not before:
@@ -59,13 +64,16 @@ def answer(q: FinanceQuery, business_id: str, now: datetime) -> str:
         today = queries.period_range("today", now)
         got = queries.collections(business_id, today.start, today.end, now)
         settled = queries.settled_today(business_id, now)
-        return (f"I can't see your bank balance. What I can see: UPI collected today {rupees(got.amount)} from "
-                f"{payments(got.count)}; {rupees(settled.amount)} of yesterday's collections was settled to your "
-                "bank today (settlement is next-day).")
+        seen = (f"UPI collected today {rupees(got.amount)} from {payments(got.count)}; {rupees(settled.amount)} "
+                "was settled to your bank today.")
+        balance = queries.bank_balance(business_id, now)
+        if balance:
+            amount, as_of = balance
+            return f"Bank balance: {rupees(amount)} (bank statement, {as_of:%d %b %H:%M}). {seen}"
+        return f"I can't see your bank balance. What I can see: {seen}"
     if q.metric == "settlement":
         settled = queries.settled_today(business_id, now)
-        return (f"{rupees(settled.amount)} from yesterday's {payments(settled.count)} was settled to your bank "
-                "today (settlement is next-day).")
+        return f"{rupees(settled.amount)} was settled to your bank today, from {payments(settled.count)}."
 
     r = queries.period_range(q.period, now, q.start, q.end)
     if q.metric == "failed_payments":
@@ -80,17 +88,18 @@ def answer(q: FinanceQuery, business_id: str, now: datetime) -> str:
         lines = [f"{i}. {p.name}: {rupees(p.amount)} ({payments(p.count)})" for i, p in enumerate(top, 1)]
         return f"Top customers {r.label}:\n" + "\n".join(lines)
 
-    # sales / collections / compare
-    got = queries.sales(business_id, r.start, r.end, now)
+    # sales (all bills, where the shop has them) / collections (UPI) / compare
+    total = queries.collections if q.metric == "collections" else queries.sales
+    got = total(business_id, r.start, r.end, now)
     word = "UPI collected" if q.metric == "collections" else "Sales"
     if not got.count:
         reply = f"No sales recorded {r.label} yet." if r.label in ("today", "this week", "this month") \
             else f"No sales recorded {r.label}."
     else:
-        reply = f"{word} {r.label}: {rupees(got.amount)} from {payments(got.count)}."
+        reply = f"{word} {r.label}: {rupees(got.amount)} from {counted(got)}."
     if q.compare_to:
         prev = queries.previous_range(r, q.period, q.compare_to)
-        before = queries.sales(business_id, prev.start, prev.end, now)
+        before = total(business_id, prev.start, prev.end, now)
         diff = change(got.amount, before.amount, prev.label)
         reply += (f" That's {diff} ({rupees(before.amount)})." if diff
                   else f" There were no sales in {prev.label} to compare with.")

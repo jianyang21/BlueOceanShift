@@ -168,20 +168,8 @@ CREATE TABLE IF NOT EXISTS alert_unsubscribes (
     PRIMARY KEY (alert_id, user_id)
 );
 
--- One number per day for each series an advisory alert watches (workflows/alerts/series.py).
--- The nightly advisory check reads its history from here instead of re-scanning bills / payments.
---   entity = '' for the whole business, else the item's sku.
--- Flow metrics (sales, collections) are computed from the source rows once per past day;
--- level metrics (stock) are a reading taken each night, so their history starts when they are first watched.
-CREATE TABLE IF NOT EXISTS daily_metrics (
-    business_id    VARCHAR(64)    NOT NULL REFERENCES businesses(business_id) ON DELETE CASCADE,
-    metric         VARCHAR(32)    NOT NULL,
-    entity         VARCHAR(64)    NOT NULL DEFAULT '',
-    day            DATE           NOT NULL,
-    value          NUMERIC(14,3)  NOT NULL,
-    updated_at     TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (business_id, metric, entity, day)
-);
+-- Advisory alerts keep nightly stock readings in daily_metrics; workflows/alerts/series.py creates that table
+-- itself on first use, so there is nothing to migrate.
 
 -- =========================================================================
 -- Paytm UPI data. Synthetic for now (data/synthetic/), so is_synthetic marks

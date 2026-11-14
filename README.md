@@ -15,7 +15,8 @@ rbac/              shared permission gate - every workflow calls rbac.authorize(
 db/                connection.py, schema.sql, seed.py        python -m db.seed
 data/synthetic/    synthetic Paytm UPI history + live replay  python -m data.synthetic.generate --reset
 workers/           alert_runner: fires saved alerts           python -m workers.alert_runner
-evals/             LLM eval sets + runner                     python -m evals.run finance|alerts|classifier
+evals/             LLM eval sets + runners                    python -m evals.run finance|alerts|classifier
+                                                              python -m evals.alerts_eval (daily, see Tests)
 tests/             pytest
 ```
 
@@ -34,16 +35,28 @@ and change the port in `DATABASE_URL` to `5433`, then run `docker compose up -d 
 
 Schema changed? `docker compose down -v && docker compose up -d --wait && python -m db.seed` (wipes local data).
 
-### Demo data (synthetic Paytm UPI payments)
+### Demo data: one dataset for every workflow
+
+The inventory workflow's shop dataset (Sri Murugan Stores, Lakshmi Bakery & Sweets, Sri Sakthi Medicals) is the
+demo data for stock, bills, finance answers and alerts:
 
 ```bash
-python -m data.synthetic.generate --reset          # a year for every seeded business, in about 30 s
+pip install -r workflows/inventory/requirements.txt
+python -m workflows.inventory.setup_db --dataset ../merchant_bot_dataset_next   # once
+python -m data.unify          # on any day you demo: moves the dataset to end today, plants the scenarios (~1 min)
+```
+
+For those shops "sales" are completed bills (cash, UPI, card, khata), "UPI collected" is UPI payments, and
+"balance" comes from the bank statement. Details and the planted scenarios: `data/UNIFIED.md`.
+
+The older UPI-only shops (Sharma Kirana, Pune Megamart, Selvi Vegetables) still work:
+
+```bash
+python -m data.synthetic.generate --reset          # a year for each, in about 30 s
 python -m data.synthetic.live --business biz_sharma --every 5 --trend down   # one payment every 5 s
 ```
 
-Same seed and same day give the same rows. The planted demo scenarios (a slow day, a regular who stopped
-coming, a dairy-payment shortfall, a vendor near the GST threshold, Megamart sales slipping) and the SQL to
-check each are in `data/synthetic/SCENARIOS.md`.
+Their scenarios (including a vendor near the GST threshold) are in `data/synthetic/SCENARIOS.md`.
 
 ### Alerts that fire
 
@@ -60,23 +73,21 @@ Inventory thresholds wait for `workflows.inventory.metric_value()`.
 
 ```
 alert_runner ─► claim due alerts (SKIP LOCKED) ─► series.history() ─► detector ─► template ─► fire_alert
-                                                        │
-                                  daily_metrics: one number per shop, metric, item, day
 ```
 
 | Metric | Source | Per item | History |
 |---|---|---|---|
-| `sales` | bills (`sales` / `sale_items`) | qty sold | backfilled from bills |
-| `collections` | UPI `transactions` | - | backfilled |
-| `failed_payments` | UPI `transactions` | - | backfilled |
-| `stock` | `inventory.qty_on_hand` | required | read each night from the day it is first watched |
+| `sales` | bills (`sales` / `sale_items`) | qty sold | queried from bills |
+| `collections` | UPI `transactions` | - | queried |
+| `failed_payments` | UPI `transactions` | - | queried |
+| `stock` | `inventory.qty_on_hand` | required | a reading kept each night, from the day it is first watched |
 
 Patterns: `declining` / `increasing` (last N days against the N before), `anomaly` (today against the same
 weekday over 8 weeks), `volatile` (day-to-day swings grew). The detectors are pure functions in
 `workflows/alerts/detectors.py`; to watch a new metric, add one entry to `workflows/alerts/advisory_metrics.py`.
-Each past day is computed from the source rows once and stored; after that only today and yesterday are
-recomputed. A bill saved with an older date clears that day so it is recomputed. Several runners can run at
-once: each due alert is claimed by exactly one. After pulling this, re-apply `db/schema.sql` (adds `daily_metrics`).
+Sales and UPI history is queried straight from bills and payments, so nothing needs updating when a bill is
+edited or back-dated. Stock readings live in `daily_metrics`, which the runner creates by itself. Several
+runners can run at once: each due alert is claimed by exactly one.
 
 ### Environment variables
 
@@ -88,8 +99,6 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `REDIS_URL` | everything | Redis for the RBAC cache (default `redis://localhost:6379/0`) |
 | `POSTGRES_PORT` | docker compose | Host port for the Postgres container (default 5432) |
 | `RBAC_CACHE_TTL` | optional | Seconds a user's roles stay cached in Redis (default 600) |
-| `GROQ_API_KEY` | alerts, `llm` tests | Groq key for alert extraction |
-| `GROQ_MODEL` | optional | Groq model (default `openai/gpt-oss-120b`) |
 | `JEV_API_KEY` | webhook server | OpenRouter key for the orchestrator classifier |
 | `VONAGE_API_KEY` | sending replies | Vonage API key (top of the dashboard) |
 | `VONAGE_API_SECRET` | sending replies | Vonage API secret |
@@ -105,11 +114,16 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `GEMINI_API_KEY` | bill photos | Gemini key for reading bill photos (inventory workflow) |
 | `GEMINI_MODEL` | optional | Gemini model (default `gemini-3.5-flash-lite`) |
 | `GEMINI_MIN_INTERVAL` | optional | Minimum seconds between Gemini calls (default 4) |
-| `SARVAM_API_KEY` | voice notes | Sarvam AI key for speech to text on WhatsApp voice notes |
+| `SARVAM_API_KEY` | LLM, voice notes, `llm` tests | Sarvam AI key: the LLM behind every workflow (`llm/`) and speech to text |
+| `SARVAM_LLM_MODEL` | optional | Sarvam chat model (default `sarvam-105b-conversations`; `sarvam-105b` is the slower thinking model) |
+| `SARVAM_LLM_REASONING` | optional | `off` (default), `low`, `medium` or `high`; thinking is slower and billed as output |
+| `SARVAM_LLM_URL` | optional | Chat Completions base URL (default `https://api.sarvam.ai/v1`) |
+| `LLM_RATE_LIMIT` | optional | LLM calls allowed per window, across all processes (default 120) |
+| `LLM_RATE_WINDOW` | optional | That window in seconds (default 60) |
+| `EVAL_JUDGE_MODEL` | alert eval | Sarvam model that judges clarifying questions (default `sarvam-105b`) |
+| `EVAL_JUDGE_REASONING` | alert eval | Judge thinking level (default `low`; `off` makes its scores unstable) |
 | `SARVAM_STT_MODEL` | optional | Sarvam speech-to-text model (default `saaras:v4`) |
 | `SARVAM_STT_MODE` | optional | `translate` (default: English text), `transcribe`, `codemix`, `translit` or `verbatim` |
-| `SARVAM_EVAL_API_KEY` | alerts eval on Sarvam | Sarvam key for `python -m evals.run alerts --provider sarvam` only |
-| `SARVAM_EVAL_MODEL` | optional | Sarvam chat model for that eval (default `sarvam-105b`) |
 | `STT_RATE_LIMIT` | optional | Voice-note transcriptions allowed per window, across all processes (default 10) |
 | `STT_RATE_WINDOW` | optional | That window in seconds (default 60) |
 | `INVENTORY_CACHE_DIR` | optional | Cache for bill-photo results (default `~/.cache/blueoceanshift/bills`) |
@@ -163,18 +177,18 @@ classifier and the workflows. The transcript is printed in the server log.
 from rate_limiter import RateLimiter, env_limiter
 
 per_phone = RateLimiter("wa:phone", limit=10, window_seconds=60)
-groq = env_limiter("groq", "GROQ", limit=30, window_seconds=60)  # GROQ_RATE_LIMIT / GROQ_RATE_WINDOW in .env
+llm = env_limiter("sarvam:llm", "LLM", limit=120, window_seconds=60)  # LLM_RATE_LIMIT / LLM_RATE_WINDOW in .env
 
 if per_phone.hit(phone): ...          # inbound: allow or refuse at once
-groq.acquire(timeout=20)              # outbound API call: wait for a free slot, else RateLimited
+llm.acquire(timeout=20)               # outbound API call: wait for a free slot, else RateLimited
 
-@groq.limited(timeout=20)             # the same, as a decorator
-def call_groq(...): ...
+@llm.limited(timeout=20)              # the same, as a decorator
+def call_llm(...): ...
 ```
 
 The check and the count happen in one Lua script, so two requests at the same moment can't both take
 the last slot. If Redis is down, limiters let requests through and log a warning (`fail_open=False`
-refuses instead). WhatsApp (10 a minute per phone, 100 overall) and voice notes use it.
+refuses instead). WhatsApp (10 a minute per phone, 100 overall), LLM calls and voice notes use it.
 
 ### Testing with your own WhatsApp number
 
@@ -195,13 +209,42 @@ List the same phone twice to put someone in two departments or businesses.
 ```bash
 pytest -m "not integration and not llm"   # offline, fast
 pytest -m "not llm"                       # + Postgres/Redis
-pytest                                    # + live Groq calls (~2 min)
+pytest                                    # + live Sarvam LLM calls (~15 s)
 ```
 
-Integration/LLM tests skip themselves if Docker or the Groq key isn't available, and clean up the rows they create.
+Integration/LLM tests skip themselves if Docker or the Sarvam key isn't available, and clean up the rows they create.
 
 CI (`.github/workflows/tests.yml`) runs the setup steps above and `pytest -m "not llm"` on every push and
 pull request. It fails, rather than skipping, if Postgres or Redis doesn't come up. LLM tests only run locally.
+
+### Alert workflow eval (every morning)
+
+`python -m evals.alerts_eval` measures how well the alert workflow reads messages and where it breaks, using
+[DeepEval](https://github.com/confident-ai/deepeval) on the real pipeline (Sarvam + RBAC + Postgres):
+
+- `evals/alerts.jsonl`: messages (English and Tanglish) with the fields the extraction should give, down to
+  the rule (metric, item, operator, value, time, days).
+- `evals/alerts_e2e.jsonl`: `process_alert` as seeded roles: created, denied or asked, and the scope.
+- Missing-detail cases (`"clarify"`) also get their clarifying question scored by an LLM judge (GEval,
+  `EVAL_JUDGE_MODEL`).
+
+Every check belongs to a pipeline stage (LLM call, intent, routing, rule details, RBAC + save, clarifying
+question). The report gives the pass rate per stage, the stage each failing case first broke at, accuracy per
+field and per slice (language, alert type), latency and repair retries, and every failure with expected vs
+got. It writes `summary.json`, `report.md` and `cases.jsonl` to `evals/results/alerts/` (gitignored).
+
+```bash
+python -m evals.alerts_eval                          # needs SARVAM_API_KEY and the "not llm" test setup
+python -m evals.alerts_eval --only extraction --no-judge   # LLM extraction only, no database
+python -m evals.alerts_eval --previous old/summary.json    # adds "vs previous" and the drop check
+```
+
+`.github/workflows/alerts-eval.yml` runs it at 07:00 IST every day (and from the Actions tab), compares
+with the previous run, puts the report in the job summary and keeps the files as an artifact. It needs the
+`SARVAM_API_KEY` repository secret. The run fails when a limit in `evals/alerts_eval/thresholds.json` isn't
+met: a stage or the overall rate below its minimum, or overall accuracy down more than 8 points since the
+previous run. Results vary by about ±3 cases between runs even at temperature 0, so the limits leave room for
+that.
 
 ## RBAC in one minute
 

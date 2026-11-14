@@ -1,9 +1,9 @@
-"""Live: the shop extractor on real Groq calls."""
+"""Live: the shop extractor on real Sarvam LLM calls."""
 import pytest
 
 from workflows.shop.extractor import extract_shop_message
 
-pytestmark = [pytest.mark.llm, pytest.mark.usefixtures("groq_key")]
+pytestmark = [pytest.mark.llm, pytest.mark.usefixtures("llm_key")]
 
 
 @pytest.mark.parametrize(

@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {"venv", "env", "__pycache__"}
+RUNNER_VARS = {"GITHUB_SHA", "GITHUB_STEP_SUMMARY"}  # set by GitHub Actions, not by .env
 
 # Matches os.getenv, os.environ[...] and os.environ.get called with a quoted name.
 CODE_VAR = re.compile(r"""os\.(?:getenv\(|environ\[|environ\.get\()\s*["'](\w+)["']""")
@@ -27,7 +28,7 @@ def _code_vars() -> set[str]:
 
 
 def test_every_var_the_code_reads_is_in_env_example():
-    missing = _code_vars() - _example_keys()
+    missing = _code_vars() - _example_keys() - RUNNER_VARS
     assert not missing, f"add these to .env.example and the README table: {sorted(missing)}"
 
 

@@ -1,6 +1,6 @@
 # Runs the tests (everything except live LLM calls) on every push and pull request,
 # against Postgres + Redis started from docker-compose.example.yml the same way the README does.
-# No secrets are needed: the `llm` tests stay local (cost, and Groq's tokens-per-minute limit).
+# No secrets are needed: the `llm` tests stay local (they make paid Sarvam calls).
 name: tests
 
 on:
