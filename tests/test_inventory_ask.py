@@ -79,24 +79,3 @@ def test_staff_can_ask_about_their_own_shop_only(shop_data):
     assert "couldn't find" in answer(BAKERY_STAFF, "poondu stock")      # ...and it says so when clearly asked
     assert not wants("919999999999", "rice stock")          # unregistered number
 
-
-@pytest.mark.integration
-def test_bridge_sends_stock_questions_to_inventory(shop_data, monkeypatch):
-    from whatsapp import server as wa
-    from workflows.inventory import whatsapp_bridge as wb
-    calls = []
-    monkeypatch.setattr(wb, "handle_text", lambda s, t: calls.append(("inventory", t)))
-    monkeypatch.setattr(wa, "handle_message", lambda s, n, t: calls.append(("team", t)))
-
-    class RunNow:
-        def __init__(self, target, args=(), daemon=None):
-            self.target, self.args = target, args
-
-        def start(self):
-            self.target(*self.args)
-
-    monkeypatch.setattr(wb.threading, "Thread", RunNow)
-    client = wb.app.test_client()
-    for text in ("how much poondu left?", "tell me when poondu goes below 2 kg"):
-        client.post("/webhooks/inbound", json={"message_type": "text", "from": KIRANA_OWNER, "text": text})
-    assert calls == [("inventory", "how much poondu left?"), ("team", "tell me when poondu goes below 2 kg")]

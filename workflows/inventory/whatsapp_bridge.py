@@ -27,7 +27,8 @@ from flask import request
 
 from whatsapp import server as wa          # the team's server, unchanged
 from whatsapp.sender import send_text
-from workflows.inventory import ask, bill_flow, stock_alerts
+from rbac import normalize_phone
+from workflows.inventory import ask, bill_flow, chat, stock_alerts
 from workflows.inventory.vision import CACHE
 
 app = wa.app
@@ -68,7 +69,7 @@ def handle_photo(sender: str, url: str, suffix: str) -> None:
 
 def handle_text(sender: str, text: str) -> None:
     try:
-        reply = bill_flow.handle_message(sender, text) or ask.answer(sender, text)
+        reply = chat.handle(text, sender)
     except Exception as e:
         reply = "Sorry, something went wrong. Please try again."
         print(f"[inventory] text from +{sender} failed: {e!r}", flush=True)
@@ -82,18 +83,32 @@ def inventory_first():
     if request.method != "POST" or request.path != "/webhooks/inbound":
         return None
     data = request.get_json(silent=True) or {}
-    kind, sender = data.get("message_type"), str(data.get("from") or "")
+    kind, sender = data.get("message_type"), normalize_phone(str(data.get("from") or ""))
     try:
         if kind in MEDIA_TYPES and (data.get(kind) or {}).get("url"):
-            threading.Thread(target=handle_photo, args=(sender, data[kind]["url"], MEDIA_TYPES[kind]), daemon=True).start()
-            return "", 200
-        if kind == "text" and data.get("text") and (bill_flow.wants(sender, data["text"])
-                                                    or ask.wants(sender, data["text"])):
-            threading.Thread(target=handle_text, args=(sender, data["text"]), daemon=True).start()
-            return "", 200
+            job = (handle_photo, (sender, data[kind]["url"], MEDIA_TYPES[kind]))
+        elif kind == "text" and data.get("text") and (bill_flow.wants(sender, data["text"])
+                                                      or ask.wants(sender, data["text"])):
+            job = (handle_text, (sender, data["text"]))
+        else:
+            return None                      # not ours: whatsapp/server.py handles it as before
     except Exception as e:  # never block the team's handler because of us
         print(f"[inventory] routing check failed, passing on: {e!r}", flush=True)
-    return None
+        return None
+    # Ours from here on, so the server's own guards apply here (they record the message, so they must only run
+    # for messages we take): skip Vonage retries, and the same per-phone / bot-wide rate limit.
+    message_uuid = data.get("message_uuid")
+    if wa.is_duplicate(message_uuid):
+        print(f"[inventory] skipped Vonage retry of {message_uuid}", flush=True)
+        return "", 200
+    verdict = wa.check_rate(sender, member=message_uuid)
+    if verdict == "allow":
+        threading.Thread(target=job[0], args=job[1], daemon=True).start()
+    elif verdict == "warn":
+        threading.Thread(target=wa.send_rate_limit_notice, args=(sender,), daemon=True).start()
+    else:
+        print(f"[inventory] +{sender} is over the rate limit: message dropped", flush=True)
+    return "", 200
 
 
 def _cdc_forever():

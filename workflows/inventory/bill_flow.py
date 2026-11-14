@@ -51,8 +51,14 @@ class Sender:
         self.employee_id = row[0] if row else None     # sales.employee_id references the dataset's employees
 
 
+def acting_business(phone: str) -> str | None:
+    """The shop this person acts for: their only one, or the one they chose with "switch to ..." (team workflow)."""
+    p = get_principal(phone)
+    return p.acting_business_id() if p else None
+
+
 def _sender(phone: str, perm: Permission = Permission.INVENTORY_WRITE) -> Sender | str:
-    d = authorize(phone, perm)
+    d = authorize(phone, perm, business_id=acting_business(phone))
     if not d:
         return d.reason
     if not db().execute("SELECT 1 FROM products WHERE merchant_id=%s LIMIT 1", (d.business_id,)).fetchone():

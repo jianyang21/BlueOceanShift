@@ -106,11 +106,9 @@ def kind(text: str, m: str | None = None) -> str | None:
 
 
 def _shop_of(phone: str) -> str | None:
+    """Their only shop, or the one they chose with "switch to ..." (None if several and not chosen)."""
     p = get_principal(phone)
-    if p is None:
-        return None
-    shops = {mm.business_id for mm in p.current_memberships()}
-    return next(iter(shops)) if len(shops) == 1 else None
+    return p.acting_business_id() if p else None
 
 
 def wants(phone: str, text: str) -> bool:
@@ -123,7 +121,7 @@ def wants(phone: str, text: str) -> bool:
 # ---------------------------------------------------------------- answers
 
 def answer(phone: str, text: str) -> str | None:
-    d = authorize(phone, Permission.INVENTORY_VIEW)
+    d = authorize(phone, Permission.INVENTORY_VIEW, business_id=_shop_of(phone))
     if not d:
         return d.reason
     m = d.business_id
