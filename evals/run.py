@@ -2,7 +2,7 @@
 Eval runner: how often the LLM steps read messages correctly, per field.
 
     python -m evals.run finance       [--limit 10] [--misses]
-    python -m evals.run alerts        (slow: Groq's 8,000 tokens a minute allows ~3 alert extractions a minute)
+    python -m evals.run alerts
     python -m evals.run classifier
 
 Each line of evals/<name>.jsonl is {"text": ..., "expected": {field: value}}. A field can be dotted
@@ -52,7 +52,7 @@ def matches(actual: Any, expected: Any) -> bool:
 
 
 def read_with_retry(reader: Callable[[str], dict], text: str) -> dict:
-    """One retry after a pause, for rate limits (Groq allows 8,000 tokens a minute)."""
+    """One retry after a pause, for rate limits and passing API errors."""
     try:
         return reader(text)
     except Exception:

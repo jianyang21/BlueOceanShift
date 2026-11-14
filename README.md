@@ -66,8 +66,6 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `REDIS_URL` | everything | Redis for the RBAC cache (default `redis://localhost:6379/0`) |
 | `POSTGRES_PORT` | docker compose | Host port for the Postgres container (default 5432) |
 | `RBAC_CACHE_TTL` | optional | Seconds a user's roles stay cached in Redis (default 600) |
-| `GROQ_API_KEY` | alerts, `llm` tests | Groq key for alert extraction |
-| `GROQ_MODEL` | optional | Groq model (default `openai/gpt-oss-120b`) |
 | `JEV_API_KEY` | webhook server | OpenRouter key for the orchestrator classifier |
 | `VONAGE_API_KEY` | sending replies | Vonage API key (top of the dashboard) |
 | `VONAGE_API_SECRET` | sending replies | Vonage API secret |
@@ -83,7 +81,12 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `GEMINI_API_KEY` | bill photos | Gemini key for reading bill photos (inventory workflow) |
 | `GEMINI_MODEL` | optional | Gemini model (default `gemini-3.5-flash-lite`) |
 | `GEMINI_MIN_INTERVAL` | optional | Minimum seconds between Gemini calls (default 4) |
-| `SARVAM_API_KEY` | voice notes | Sarvam AI key for speech to text on WhatsApp voice notes |
+| `SARVAM_API_KEY` | LLM, voice notes, `llm` tests | Sarvam AI key: the LLM behind every workflow (`llm/`) and speech to text |
+| `SARVAM_LLM_MODEL` | optional | Sarvam chat model (default `sarvam-105b-conversations`; `sarvam-105b` is the slower thinking model) |
+| `SARVAM_LLM_REASONING` | optional | `off` (default), `low`, `medium` or `high`; thinking is slower and billed as output |
+| `SARVAM_LLM_URL` | optional | Chat Completions base URL (default `https://api.sarvam.ai/v1`) |
+| `LLM_RATE_LIMIT` | optional | LLM calls allowed per window, across all processes (default 120) |
+| `LLM_RATE_WINDOW` | optional | That window in seconds (default 60) |
 | `SARVAM_STT_MODEL` | optional | Sarvam speech-to-text model (default `saaras:v4`) |
 | `SARVAM_STT_MODE` | optional | `translate` (default: English text), `transcribe`, `codemix`, `translit` or `verbatim` |
 | `STT_RATE_LIMIT` | optional | Voice-note transcriptions allowed per window, across all processes (default 10) |
@@ -138,18 +141,18 @@ classifier and the workflows. The transcript is printed in the server log.
 from rate_limiter import RateLimiter, env_limiter
 
 per_phone = RateLimiter("wa:phone", limit=10, window_seconds=60)
-groq = env_limiter("groq", "GROQ", limit=30, window_seconds=60)  # GROQ_RATE_LIMIT / GROQ_RATE_WINDOW in .env
+llm = env_limiter("sarvam:llm", "LLM", limit=120, window_seconds=60)  # LLM_RATE_LIMIT / LLM_RATE_WINDOW in .env
 
 if per_phone.hit(phone): ...          # inbound: allow or refuse at once
-groq.acquire(timeout=20)              # outbound API call: wait for a free slot, else RateLimited
+llm.acquire(timeout=20)               # outbound API call: wait for a free slot, else RateLimited
 
-@groq.limited(timeout=20)             # the same, as a decorator
-def call_groq(...): ...
+@llm.limited(timeout=20)              # the same, as a decorator
+def call_llm(...): ...
 ```
 
 The check and the count happen in one Lua script, so two requests at the same moment can't both take
 the last slot. If Redis is down, limiters let requests through and log a warning (`fail_open=False`
-refuses instead). WhatsApp (10 a minute per phone, 100 overall) and voice notes use it.
+refuses instead). WhatsApp (10 a minute per phone, 100 overall), LLM calls and voice notes use it.
 
 ### Testing with your own WhatsApp number
 
@@ -170,10 +173,10 @@ List the same phone twice to put someone in two departments or businesses.
 ```bash
 pytest -m "not integration and not llm"   # offline, fast
 pytest -m "not llm"                       # + Postgres/Redis
-pytest                                    # + live Groq calls (~2 min)
+pytest                                    # + live Sarvam LLM calls (~15 s)
 ```
 
-Integration/LLM tests skip themselves if Docker or the Groq key isn't available, and clean up the rows they create.
+Integration/LLM tests skip themselves if Docker or the Sarvam key isn't available, and clean up the rows they create.
 
 CI (`.github/workflows/tests.yml`) runs the setup steps above and `pytest -m "not llm"` on every push and
 pull request. It fails, rather than skipping, if Postgres or Redis doesn't come up. LLM tests only run locally.

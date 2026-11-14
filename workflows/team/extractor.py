@@ -1,8 +1,9 @@
 """
-Team message -> MemberCommand, with Groq in JSON mode (same pattern as workflows/alerts/extractor.py).
+Team message -> MemberCommand, with the LLM (Sarvam, see llm/) in JSON mode (same pattern as
+workflows/alerts/extractor.py).
 
-The prompt is kept short on purpose: Groq's limit is 8,000 tokens a minute, and an alert extraction
-already uses about 2,800. Everything the model returns is checked again in members.py.
+The prompt is kept short on purpose: every prompt token is paid for. Everything the model returns is checked
+again in members.py.
 """
 from __future__ import annotations
 
@@ -11,14 +12,14 @@ import os
 from typing import Optional
 
 from dotenv import load_dotenv
-from groq import Groq
+from openai import OpenAI
 from pydantic import ValidationError
 
+from llm import chat_json
 from workflows.team.models import MemberCommand
 
 load_dotenv()
 
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 MAX_ATTEMPTS = 2  # first try + one repair round with the validation error
 
 SYSTEM_PROMPT = """You read one WhatsApp message from a shop owner or manager about their team.
@@ -35,18 +36,15 @@ The message may be in English, Tamil or Tanglish.
 JSON Schema: {schema}"""
 
 
-def extract_member_command(text: str, departments: list[str], client: Optional[Groq] = None) -> MemberCommand:
-    """Ask Groq for a MemberCommand and validate it, retrying once with the error."""
-    client = client or Groq(api_key=os.environ["GROQ_API_KEY"])
+def extract_member_command(text: str, departments: list[str], client: Optional[OpenAI] = None) -> MemberCommand:
+    """Ask the LLM for a MemberCommand and validate it, retrying once with the error."""
     system = SYSTEM_PROMPT.format(departments=", ".join(departments) or "(none)",
                                   schema=json.dumps(MemberCommand.model_json_schema()))
     messages = [{"role": "system", "content": system}, {"role": "user", "content": text}]
 
     last_err: Exception | None = None
     for _ in range(MAX_ATTEMPTS):
-        resp = client.chat.completions.create(model=GROQ_MODEL, messages=messages,
-                                              response_format={"type": "json_object"}, temperature=0)
-        raw = resp.choices[0].message.content or ""
+        raw = chat_json(messages, client)
         try:
             return MemberCommand.model_validate_json(raw)
         except ValidationError as e:

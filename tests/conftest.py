@@ -2,7 +2,7 @@
 Shared fixtures.
 
     pytest                      # everything; integration/llm tests skip if services/keys are missing
-    pytest -m "not llm"         # skip Groq calls
+    pytest -m "not llm"         # skip live LLM calls
     pytest -m "not integration and not llm"   # pure offline unit tests
 
 Integration tests run against the local docker DB with the dev seed loaded, and
@@ -54,9 +54,9 @@ def seeded_db():
 
 
 @pytest.fixture(scope="session")
-def groq_key():
-    if not os.getenv("GROQ_API_KEY"):
-        pytest.skip("GROQ_API_KEY not set")
+def llm_key():
+    if not os.getenv("SARVAM_API_KEY"):
+        pytest.skip("SARVAM_API_KEY not set")
 
 
 # Seeded phone numbers (see db/seed.py)

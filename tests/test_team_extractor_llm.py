@@ -1,10 +1,10 @@
-"""Live: the team extractor on real Groq calls (about 8 calls, so it's slow under Groq's token limit)."""
+"""Live: the team extractor on real Sarvam LLM calls (about 8 calls)."""
 import pytest
 
 from rbac import normalize_phone
 from workflows.team.extractor import extract_member_command
 
-pytestmark = [pytest.mark.llm, pytest.mark.usefixtures("groq_key")]
+pytestmark = [pytest.mark.llm, pytest.mark.usefixtures("llm_key")]
 
 DEPARTMENTS = ["Accounts", "Warehouse"]
 

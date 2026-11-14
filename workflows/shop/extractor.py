@@ -1,5 +1,5 @@
-"""Shop-floor message -> ShopMessage, with Groq in JSON mode (same pattern as the other extractors:
-schema in the system prompt, one repair retry). Short on purpose: Groq allows 8,000 tokens a minute."""
+"""Shop-floor message -> ShopMessage, with the LLM (Sarvam, see llm/) in JSON mode (same pattern as the
+other extractors: schema in the system prompt, one repair retry). Short on purpose: every prompt token is paid for."""
 from __future__ import annotations
 
 import json
@@ -7,14 +7,14 @@ import os
 from typing import Optional
 
 from dotenv import load_dotenv
-from groq import Groq
+from openai import OpenAI
 from pydantic import ValidationError
 
+from llm import chat_json
 from workflows.shop.models import ShopMessage
 
 load_dotenv()
 
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 MAX_ATTEMPTS = 2
 
 SYSTEM_PROMPT = """You read one WhatsApp message from a shop owner or their staff about the shop's stock or a sale.
@@ -30,15 +30,12 @@ Rules:
 JSON Schema: {schema}"""
 
 
-def extract_shop_message(text: str, client: Optional[Groq] = None) -> ShopMessage:
-    client = client or Groq(api_key=os.environ["GROQ_API_KEY"])
+def extract_shop_message(text: str, client: Optional[OpenAI] = None) -> ShopMessage:
     messages = [{"role": "system", "content": SYSTEM_PROMPT.format(schema=json.dumps(ShopMessage.model_json_schema()))},
                 {"role": "user", "content": text}]
     last_err: Exception | None = None
     for _ in range(MAX_ATTEMPTS):
-        resp = client.chat.completions.create(model=GROQ_MODEL, messages=messages,
-                                              response_format={"type": "json_object"}, temperature=0)
-        raw = resp.choices[0].message.content or ""
+        raw = chat_json(messages, client)
         try:
             return ShopMessage.model_validate_json(raw)
         except ValidationError as e:
