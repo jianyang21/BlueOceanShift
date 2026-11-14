@@ -54,6 +54,11 @@ There are exactly three alert types:
    e.g. "remind me tomorrow at 3pm to pay the supplier" -> action=reminder, frequency=once, run_at=<ISO datetime>
 3. "advisory"   - fires on a fuzzy pattern/trend over time, with no exact number.
    e.g. "warn me if sales are slipping" -> metric=sales, pattern=declining
+   e.g. "let me know if Maggi sales are dropping" -> metric=sales, entity=maggi, pattern=declining
+   e.g. "tell me if UPI payments look unusual" -> metric=collections, pattern=anomaly
+   e.g. "warn me if rice stock is running down faster" -> metric=stock, entity=rice, pattern=declining
+   metric must be one of: sales (billed sales; with an entity = that item's quantity sold), collections
+   (UPI money received), failed_payments (failed UPI payments), stock (needs an entity).
 
 Rules:
 - Output ONLY a JSON object that matches the JSON Schema below. No prose, no markdown.
@@ -179,8 +184,11 @@ _SCOPE_TEXT = {
 
 
 def watch_problem(rule) -> Optional[str]:
-    """A threshold alert we could never fire (metric with no data source, or an item metric without an item)
+    """A threshold or advisory alert we could never fire (metric with no data source, or an item metric without an item)
     -> the question to ask instead of saving it. None when it can be watched."""
+    if rule.alert_type == "advisory":
+        from workflows.alerts.advisory import problem
+        return problem(rule)
     if rule.alert_type != "threshold":
         return None
     from workflows.alerts.metrics import METRICS, metric
@@ -196,9 +204,12 @@ def watch_problem(rule) -> Optional[str]:
 def item_problem(rule, business_id: Optional[str]) -> Optional[str]:
     """The alert names an item this shop doesn't sell ("football" at a bakery) -> ask, don't save an alert that
     can never fire. Shops without a product catalogue are not checked (nothing to check against)."""
-    if rule.alert_type != "threshold" or not rule.entity or not business_id:
+    if rule.alert_type not in ("threshold", "advisory") or not rule.entity or not business_id:
         return None
-    from workflows.alerts.metrics import metric
+    if rule.alert_type == "advisory":
+        from workflows.alerts.advisory_metrics import metric
+    else:
+        from workflows.alerts.metrics import metric
     mt = metric(rule.metric)
     if mt is None or mt.entity == "none":
         return None
