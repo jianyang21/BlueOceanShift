@@ -5,7 +5,8 @@ Vonage POSTs every inbound WhatsApp message to /webhooks/inbound and delivery
 receipts to /webhooks/status. For each request we:
   1. check it really comes from Vonage (whatsapp/security.py), else 401
   2. skip Vonage retries we've already seen and apply the rate limit (the shared rate_limiter/)
-  3. reply 200 at once (otherwise Vonage retries) and handle the message on a small worker pool
+  3. reply 200 at once (otherwise Vonage retries) and handle the message on a small worker pool:
+     the agent graph (agent/) decides what to do and which workflows to run
 
 Voice notes (message_type "audio") are transcribed by Sarvam (whatsapp/voice.py) and then handled exactly like
 the same words typed.
@@ -19,26 +20,18 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Callable, Optional
+from typing import Optional
 
 import redis
 from flask import Flask, request
 
-import workflows.inventory as inventory
-from orchestrator import classify
+from agent import ERROR_REPLY, HELP_REPLY  # noqa: F401  (HELP_REPLY: kept importable from here)
+from agent import run as run_agent
 from rate_limiter import GLOBAL_KEY, RateLimiter, redis_client
 from rbac import get_principal, normalize_phone
 from whatsapp.security import auth_mode, check_webhook, describe_auth_header, startup_warning
 from whatsapp.sender import send_text
 from whatsapp.voice import MAX_SECONDS, VoiceError, VoiceTooLong, transcribe_url
-from workflows.alerts import process_alert
-from workflows.finance import handle as finance_handle
-from workflows.finance.handler import answer_if_money_question as finance_if_money
-from workflows.shop import answer_if_shop_question as shop_if_question
-from workflows.shop import handle as shop_handle
-from workflows.shop import handle_command as shop_command
-from workflows.alerts.notify import is_stop, stop_latest
-from workflows.team import handle_command as handle_team_command
 
 log = logging.getLogger(__name__)
 app = Flask(__name__)
@@ -52,15 +45,6 @@ if hasattr(sys.stdout, "reconfigure"):
 _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="wa-worker")
 _auth_header_logged = False
 
-HELP_REPLY = (
-    "I can answer questions about your UPI sales and your stock, record a sale you tell me about, "
-    "and set alerts and reminders.\n"
-    "Try:\n"
-    '- "How much did I collect today?"\n'
-    '- "What\'s running low?"\n'
-    '- "Remind me at 6 pm to call the supplier"'
-)
-ERROR_REPLY = "Sorry, something went wrong on our side. Please try again in a minute."
 TOO_MANY_REPLY = "You're sending messages too fast. Please wait a minute and try again."
 VOICE_EMPTY_REPLY = "I couldn't hear anything in that voice note. Please try again, or type your message."
 VOICE_ERROR_REPLY = "Sorry, I couldn't listen to that voice note. Please try again, or type your message."
@@ -106,50 +90,10 @@ def check_rate(phone: str, member: Optional[str] = None, now: Optional[datetime]
     return "warn" if first_warning else "drop"
 
 
-# --------------------------------------------------------------------------- #
-# Workflow handlers: (text, phone) -> reply. Each workflow calls rbac.authorize() itself.
-# --------------------------------------------------------------------------- #
-def _alerts(text: str, phone: str) -> str:
-    result = process_alert(text, phone=phone)
-    rule = result.extraction.rule.model_dump_json() if result.extraction and result.extraction.rule else ""
-    print(f"[alerts] +{phone} [{result.status}] {result.message} {rule}".rstrip(), flush=True)
-    return HELP_REPLY if result.status == "not_alert" else result.message
-
-
-def _finance(text: str, phone: str) -> str:
-    return finance_handle(text, phone)
-
-
-def _inventory(text: str, phone: str) -> str:
-    # Owned by the inventory teammate. Agreed contract: workflows.inventory.handle(text, phone) -> str.
-    # Until it exists, stock questions are answered from its tables by workflows.shop.
-    handle = getattr(inventory, "handle", None)
-    return handle(text, phone) if handle else shop_handle(text, phone)
-
-
-def _fallback(text: str, phone: str) -> str:
-    # The classifier sometimes files money or stock questions under Fallback ("who are my top customers?",
-    # Tanglish like "nethu evlo vandhuchu?"), so ask the finance reader, then (for shops with stock data) the
-    # stock reader, before sending the help text. Any error there just means the help text.
-    try:
-        reply = finance_if_money(text, phone) or shop_if_question(text, phone)
-    except Exception:
-        log.exception("finance/stock check on a Fallback message failed")
-        reply = None
-    return reply or HELP_REPLY
-
-
-HANDLERS: dict[str, Callable[[str, str], str]] = {
-    "Alerts-workflow": _alerts,
-    "Financial-workflow": _finance,
-    "Inventory-workflow": _inventory,
-    "Fallback": _fallback,
-}
-
-
 @dataclass
 class Outcome:
-    """What happened to one message. ms holds the time per step (identify, classify, workflow, send)."""
+    """What happened to one message. ms holds the time per graph step (identify, commands, plan, each task)
+    and send."""
 
     category: str = "?"
     reply: Optional[str] = None
@@ -159,45 +103,20 @@ class Outcome:
 
 
 def handle_message(sender: str, name: str, text: str) -> Outcome:
+    """Run the message through the agent graph (agent/graph.py) and send its reply, if any."""
     out = Outcome()
-    started = last = time.perf_counter()
-
-    def lap(step: str) -> None:
-        nonlocal last
-        now = time.perf_counter()
-        out.ms[step] = round((now - last) * 1000)
-        last = now
-
-    registered = False
+    started = time.perf_counter()
     try:
-        # Identify first: unregistered numbers never reach the LLMs and get no reply.
-        principal = get_principal(sender)
-        lap("identify")
-        if principal is None or not principal.is_active:
-            out.category = "DENIED: number not registered / inactive"
-        else:
-            registered = True
-            if is_stop(text):  # reply to an alert notification - no LLM needed
-                out.category = "STOP"
-                out.reply = stop_latest(sender)
-            elif (team_reply := handle_team_command(text, principal)) is not None:
-                out.category, out.reply = "Team", team_reply  # business choice / team changes
-            elif (sale_reply := shop_command(text, principal)) is not None:
-                out.category, out.reply = "Shop", sale_reply  # a sale told by message, or its YES
-            else:
-                out.category = classify(text)
-                lap("classify")
-                out.reply = HANDLERS.get(out.category, _fallback)(text, sender) or HELP_REPLY
-            lap("workflow")
-    except Exception as e:  # keep the server alive on SDK/API/DB errors; never send the details
+        result = run_agent(sender, text)
+        out.category, out.reply, out.error, out.ms = result.category, result.reply, result.error, dict(result.ms)
+    except Exception as e:  # the graph handles its own errors; this is a bug in it, so stay silent and log
         log.exception("message from +%s failed", sender)
         out.error = repr(e)
-        if registered:
-            out.reply = ERROR_REPLY
 
     if out.reply:
+        send_started = time.perf_counter()
         out.sent = send_text(sender, out.reply)
-        lap("send")
+        out.ms["send"] = round((time.perf_counter() - send_started) * 1000)
     _print_outcome(sender, name, text, out, total_ms=round((time.perf_counter() - started) * 1000))
     return out
 

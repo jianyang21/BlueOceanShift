@@ -4,7 +4,8 @@ WhatsApp assistant for Indian merchants (kirana → large-format stores).
 
 ```
 whatsapp/          Vonage webhook server            python -m whatsapp.server
-orchestrator/      message → workflow classifier
+agent/             LangGraph: splits a message into tasks, runs the workflows as tools   python -m agent --as <phone> "<text>"
+orchestrator/      one-category classifier (the agent's fallback when its planner fails)
 workflows/
   alerts/          threshold / scheduled / advisory alerts   python -m workflows.alerts --as <phone> "<text>"
                    threshold alerts fire via Debezium -> Kafka   python -m workflows.alerts.cdc
@@ -99,7 +100,7 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `REDIS_URL` | everything | Redis for the RBAC cache (default `redis://localhost:6379/0`) |
 | `POSTGRES_PORT` | docker compose | Host port for the Postgres container (default 5432) |
 | `RBAC_CACHE_TTL` | optional | Seconds a user's roles stay cached in Redis (default 600) |
-| `JEV_API_KEY` | webhook server | OpenRouter key for the orchestrator classifier |
+| `JEV_API_KEY` | webhook server | OpenRouter key for the classifier the agent falls back on |
 | `VONAGE_API_KEY` | sending replies | Vonage API key (top of the dashboard) |
 | `VONAGE_API_SECRET` | sending replies | Vonage API secret |
 | `VONAGE_FROM_NUMBER` | optional | Sender number, digits only (default: the sandbox number) |
@@ -159,7 +160,7 @@ The first webhook after startup logs whether it arrived signed. Use that to choo
 A WhatsApp voice note is turned into text by Sarvam AI's `saaras:v4` model (`whatsapp/voice.py`,
 needs `SARVAM_API_KEY`). In the default `translate` mode, whatever Indian language is spoken comes back
 as English text. That text is then handled exactly like the same words typed: STOP, team commands, the
-classifier and the workflows. The transcript is printed in the server log.
+agent and the workflows. The transcript is printed in the server log.
 
 - Voice notes go through the same auth, retry and rate-limit checks as text. Unregistered numbers are
   ignored before anything is downloaded.
@@ -246,6 +247,35 @@ met: a stage or the overall rate below its minimum, or overall accuracy down mor
 previous run. Results vary by about ±3 cases between runs even at temperature 0, so the limits leave room for
 that.
 
+## The agent (LangGraph)
+
+Every WhatsApp message goes through one graph (`agent/graph.py`):
+
+```text
+identify -> commands -> plan -> run_task x N (in parallel) -> compose
+   |           |          |
+  END         END        END   unregistered sender (no reply, no LLM) / command answered / planning failed
+```
+
+- **commands**: STOP, team commands and choosing a business, YES/NO to a sale waiting for confirmation.
+  They hold state between messages, so they see the message before any planning.
+- **plan** (`agent/planner.py`): Sarvam splits the message into tasks, one per thing asked, each in the
+  user's own words. A part with a number that isn't in the message gets the whole message instead. If the
+  planner fails, the old classifier routes the whole message to one tool.
+- **run_task**: one tool per task (`agent/tools.py`): `sales_query`, `stock_query`, `record_sale`,
+  `create_alert`, `help`. Each is an existing workflow and checks permissions itself. A failing part gets
+  a short apology; the other parts still answer.
+- **compose**: the replies in the message's order; the help text only when nothing else answered.
+
+```bash
+python -m agent --as 919800000001 "how much did I collect today and alert me if sales drop below 5000"
+python -m agent --plan-only "rice 10 kg ku keezha pona sollu, and today sales evlo"
+```
+
+Tasks are independent: "check sales, then set an alert at that number" runs both at once, so the alert
+can't use the sales figure. New tool: add it to `TOOLS` in `agent/tools.py` with a description the planner
+can route by.
+
 ## RBAC in one minute
 
 See `rbac/__init__.py` for usage. Roles: `owner` (whole business), `dept_manager` and `staff`
@@ -263,7 +293,7 @@ What each role may do is `ROLE_PERMISSIONS` in `rbac/permissions.py`:
 
 ## Team commands on WhatsApp
 
-Checked before the classifier (`workflows/team/`). Every change is confirmed first and written to `audit_log`:
+Checked before the agent plans anything (`workflows/team/`). Every change is confirmed first and written to `audit_log`:
 
 ```text
 add Ravi 98000 00201 to Stock as staff      -> "Add Ravi (+91 98000 00201) to Stock as staff? Reply YES to confirm."
