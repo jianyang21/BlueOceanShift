@@ -32,6 +32,7 @@ PAYMENT_TEXT = {"cash": "paid in cash", "upi": "paid by UPI", "card": "paid by c
 
 
 def numbers_in(text: str) -> set[Decimal]:
+    text = re.sub(r"(?<=\d),(?=\d)", "", text)  # "1,200" and "1,02,500" are one number, not "1" and "200"
     return {Decimal(n) for n in re.findall(r"\d+(?:\.\d+)?", text)}
 
 

@@ -31,6 +31,12 @@ def test_numbers_must_be_in_the_message():
     assert sales._num(225, written) is None  # e.g. the model multiplying list price x qty
 
 
+def test_amounts_with_commas_are_read_whole():
+    written = sales.numbers_in("Suganya 10 rice bag for ₹1,200 and 2 oil for 1,02,500.50")
+    assert sales._num(1200, written) == Decimal(1200) and sales._num(102500.5, written) == Decimal("102500.5")
+    assert sales._num(200, written) is None
+
+
 # --------------------------------------------------------------------------- #
 # Integration: Sri Murugan Stores (M001) from the inventory shop data
 # --------------------------------------------------------------------------- #
