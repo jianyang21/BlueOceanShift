@@ -16,7 +16,7 @@ import rate_limiter
 import whatsapp.server as srv
 from rate_limiter import RateLimiter
 from rbac import Principal
-from workflows.alerts import AlertResult
+from agent import AgentResult
 
 SECRET = "test-signature-secret-0123456789abcdef"
 API_KEY = "abcd1234"
@@ -125,7 +125,7 @@ def test_non_text_is_ignored(web, env):
 
 
 # --------------------------------------------------------------------------- #
-# handle_message: every category gets a reply; errors never leak
+# handle_message: sends what the agent graph decided (the graph itself: tests/test_agent.py)
 # --------------------------------------------------------------------------- #
 class FakeSender:
     def __init__(self):
@@ -138,106 +138,40 @@ class FakeSender:
 
 @pytest.fixture
 def bot(monkeypatch):
-    """handle_message with a registered sender, a fixed category and a fake WhatsApp sender."""
+    """handle_message with a fake agent result and a fake WhatsApp sender."""
     sender = FakeSender()
     monkeypatch.setattr(srv, "send_text", sender)
     monkeypatch.setattr(srv, "get_principal", lambda phone: Principal(
         user_id="u1", phone=phone, name="Dev", is_active=True))
-    monkeypatch.setattr(srv, "process_alert", lambda text, phone: AlertResult(
-        "created", "Threshold alert created just for you."))
-    monkeypatch.delattr(srv.inventory, "handle", raising=False)
-    monkeypatch.setattr(srv, "handle_team_command", lambda text, principal: None)  # not a team command
-    monkeypatch.setattr(srv, "finance_handle", lambda text, phone: "Sales today: ₹12,340 from 86 payments.")
-    monkeypatch.setattr(srv, "finance_if_money", lambda text, phone: None)  # Fallback: not a money question
-    monkeypatch.setattr(srv, "shop_if_question", lambda text, phone: None)  # ...nor a stock question
-    monkeypatch.setattr(srv, "shop_command", lambda text, principal: None)  # not a sale being reported
-    monkeypatch.setattr(srv, "shop_handle", lambda text, phone: "Toor Dal: 42 kg.")
 
-    def set_category(category):
-        monkeypatch.setattr(srv, "classify", lambda text: category)
+    def agent_says(**result):
+        monkeypatch.setattr(srv, "run_agent", lambda phone, text: AgentResult(**result))
 
-    return SimpleNamespace(sender=sender, category=set_category)
-
-
-def test_team_command_replies_without_the_classifier(bot, monkeypatch):
-    monkeypatch.setattr(srv, "handle_team_command", lambda text, principal: "Done, you're now using B2.")
-    monkeypatch.setattr(srv, "classify", boom)
-    out = srv.handle_message(PHONE, "Dev", "2")
-    assert (out.category, out.reply) == ("Team", "Done, you're now using B2.")
-
-
-@pytest.mark.parametrize(
-    "category, expected",
-    [
-        ("Alerts-workflow", "Threshold alert created just for you."),
-        ("Financial-workflow", "Sales today: ₹12,340 from 86 payments."),
-        ("Inventory-workflow", "Toor Dal: 42 kg."),
-        ("Fallback", srv.HELP_REPLY),
-        ("Something-new", srv.HELP_REPLY),  # unknown category from the classifier
-    ],
-)
-def test_every_category_gets_a_reply(bot, category, expected):
-    bot.category(category)
-    out = srv.handle_message(PHONE, "Dev", "hello")
-    assert (out.category, out.reply, out.sent) == (category, expected, True)
-    assert bot.sender.sent == [(PHONE, expected)]
-
-
-def test_timing_per_step(bot):
-    bot.category("Fallback")
-    assert set(srv.handle_message(PHONE, "Dev", "hello").ms) == {"identify", "classify", "workflow", "send"}
-
-
-def test_not_an_alert_gets_help(bot, monkeypatch):
-    bot.category("Alerts-workflow")
-    monkeypatch.setattr(srv, "process_alert", lambda text, phone: AlertResult(
-        "not_alert", "That doesn't look like an alert request."))
-    assert srv.handle_message(PHONE, "Dev", "hello").reply == srv.HELP_REPLY
-
-
-def test_empty_workflow_reply_gets_help(bot, monkeypatch):
-    bot.category("Alerts-workflow")
-    monkeypatch.setattr(srv, "process_alert", lambda text, phone: AlertResult("needs_clarification", ""))
-    assert srv.handle_message(PHONE, "Dev", "hello").reply == srv.HELP_REPLY
-
-
-def test_inventory_uses_the_teammates_handle_when_it_exists(bot, monkeypatch):
-    bot.category("Inventory-workflow")
-    monkeypatch.setattr(srv.inventory, "handle", lambda text, phone: "Sugar: 8 kg left.", raising=False)
-    assert srv.handle_message(PHONE, "Dev", "sugar stock?").reply == "Sugar: 8 kg left."
+    return SimpleNamespace(sender=sender, agent_says=agent_says)
 
 
 def boom(*args, **kwargs):
     raise RuntimeError("connection to db-host:5432 refused")
 
 
-@pytest.mark.parametrize("broken", ["classify", "process_alert"])
-def test_errors_get_a_generic_reply_without_details(bot, monkeypatch, broken):
-    bot.category("Alerts-workflow")
-    monkeypatch.setattr(srv, broken, boom)
-    out = srv.handle_message(PHONE, "Dev", "alert me when rice is below 10 kg")
-    assert out.reply == srv.ERROR_REPLY and "db-host" in out.error
-    assert bot.sender.sent == [(PHONE, srv.ERROR_REPLY)]
+def test_agent_reply_is_sent(bot):
+    bot.agent_says(category="plan: sales_query", reply="Sales today: ₹12,340.", ms={"identify": 1, "plan": 2})
+    out = srv.handle_message(PHONE, "Dev", "sales?")
+    assert (out.category, out.reply, out.sent) == ("plan: sales_query", "Sales today: ₹12,340.", True)
+    assert bot.sender.sent == [(PHONE, "Sales today: ₹12,340.")]
+    assert set(out.ms) == {"identify", "plan", "send"}
 
 
-def test_stop_skips_the_classifier(bot, monkeypatch):
-    monkeypatch.setattr(srv, "classify", boom)
-    monkeypatch.setattr(srv, "stop_latest", lambda phone: "Done - the alert has been removed.")
-    out = srv.handle_message(PHONE, "Dev", "STOP")
-    assert (out.category, out.reply) == ("STOP", "Done - the alert has been removed.")
-
-
-@pytest.mark.parametrize("principal", [None, Principal(user_id="u1", phone=PHONE, name="Old", is_active=False)])
-def test_unregistered_or_inactive_numbers_get_no_reply(bot, monkeypatch, principal):
-    monkeypatch.setattr(srv, "get_principal", lambda phone: principal)
-    bot.category("Fallback")
+def test_no_reply_sends_nothing(bot):
+    bot.agent_says(category="DENIED: number not registered / inactive")
     assert srv.handle_message(PHONE, "Dev", "hello").reply is None
     assert bot.sender.sent == []
 
 
-def test_lookup_failure_gets_no_reply(bot, monkeypatch):
-    monkeypatch.setattr(srv, "get_principal", boom)  # can't tell if the sender is registered
-    assert srv.handle_message(PHONE, "Dev", "hello").reply is None
+def test_a_crash_in_the_graph_sends_nothing(bot, monkeypatch):
+    monkeypatch.setattr(srv, "run_agent", boom)
+    out = srv.handle_message(PHONE, "Dev", "hello")
+    assert out.reply is None and "db-host" in out.error
     assert bot.sender.sent == []
 
 
@@ -246,20 +180,6 @@ def test_rate_limit_notice_only_for_registered_users(bot, monkeypatch):
     monkeypatch.setattr(srv, "get_principal", lambda phone: None)
     srv.send_rate_limit_notice("919999999999")
     assert bot.sender.sent == [(PHONE, srv.TOO_MANY_REPLY)]
-
-
-def test_money_question_filed_under_fallback_still_gets_a_finance_answer(bot, monkeypatch):
-    bot.category("Fallback")
-    reply = "Top customers this month:\n1. Selvi: ₹4,560"
-    monkeypatch.setattr(srv, "finance_if_money", lambda text, phone: reply)
-    out = srv.handle_message(PHONE, "Dev", "Who are my top customers this month?")
-    assert out.reply == reply
-
-
-def test_fallback_check_failing_still_gets_help(bot, monkeypatch):
-    bot.category("Fallback")
-    monkeypatch.setattr(srv, "finance_if_money", boom)
-    assert srv.handle_message(PHONE, "Dev", "hi").reply == srv.HELP_REPLY
 
 
 # --------------------------------------------------------------------------- #

@@ -2,6 +2,7 @@
 Shop chat: stock questions and sales reported by message, on the inventory workflow's data.
 
     handle(text, phone)                       Inventory-workflow messages ("how much rice is left?")
+    confirm_pending(text, principal)          a sale waiting for YES (the agent graph's command step)
     handle_command(text, principal)           before the classifier: a sale waiting for YES, or a message that
                                               reports a sale ("Suganya 5 hamam soap vaangunanga for 150")
     answer_if_shop_question(text, phone)      for messages the classifier filed under Fallback
@@ -51,12 +52,17 @@ def handle(text: str, phone: str) -> str:
     return _answer(text, principal, business_id) or HELP
 
 
+def confirm_pending(text: str, principal: Principal) -> Optional[str]:
+    """The reply if this message answers a sale waiting for YES, else None. A waiting sale is used by this
+    message only, whatever it is."""
+    pending = state.take("sale", principal.phone)
+    return sales.confirm(text, principal, pending) if pending else None
+
+
 def handle_command(text: str, principal: Principal) -> Optional[str]:
-    pending = state.take("sale", principal.phone)  # used by this message only, whatever it is
-    if pending:
-        reply = sales.confirm(text, principal, pending)
-        if reply is not None:
-            return reply
+    reply = confirm_pending(text, principal)
+    if reply is not None:
+        return reply
     if not looks_like_a_sale(text):
         return None
     business_id = principal.acting_business_id()

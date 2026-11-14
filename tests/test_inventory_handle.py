@@ -54,13 +54,14 @@ def test_business_without_shop_data_gets_the_shop_reply(seeded_db, shop_fallback
     assert handle("how much rice is left?", SHARMA_OWNER) == "SHOP REPLY"
 
 
-def test_server_sends_inventory_messages_to_our_handle(shop_data, shop_fallback, monkeypatch):
-    """whatsapp/server.py's Inventory-workflow handler uses workflows.inventory.handle now that it exists."""
+def test_agent_sends_stock_questions_to_our_handle(shop_data, shop_fallback, monkeypatch):
+    """The agent's stock_query tool (agent/tools.py) uses workflows.inventory.handle now that it exists."""
     from whatsapp import server as wa
-    monkeypatch.setattr(wa, "classify", lambda text: "Inventory-workflow")
     monkeypatch.setattr(wa, "send_text", lambda to, text: True)
+    monkeypatch.setattr("llm.chat_json", lambda messages, **kw: '{"tasks": [{"tool": "stock_query", '
+                                                                '"request": "how much poondu left?"}]}')
     out = wa.handle_message(KIRANA_OWNER, "owner", "how much poondu left?")
-    assert out.category == "Inventory-workflow" and out.reply.startswith("Garlic")
+    assert out.category == "plan: stock_query" and out.reply.startswith("Garlic")
     assert shop_fallback == []
 
 
