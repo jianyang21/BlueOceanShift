@@ -113,6 +113,8 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `VONAGE_API_SECRET` | sending replies | Vonage API secret |
 | `VONAGE_FROM_NUMBER` | optional | Sender number, digits only (default: the sandbox number) |
 | `VONAGE_MESSAGES_URL` | optional | Messages API endpoint (default: sandbox; production is `https://api.nexmo.com/v1/messages`) |
+| `SEND_RATE_LIMIT` | optional | WhatsApp messages sent per window, across all processes (default 1); a 429 is retried |
+| `SEND_RATE_WINDOW` | optional | That window in seconds (default 1) |
 | `VONAGE_SIGNATURE_SECRET` | webhook auth | Signature secret (Vonage Dashboard → Settings); webhooks must carry a valid signed JWT |
 | `WEBHOOK_TOKEN` | webhook auth | Used only if there's no signature secret: webhook URLs must end in `?token=<this>` |
 | `PORT` | optional | Port the webhook server listens on (default 3000; Render sets it) |
