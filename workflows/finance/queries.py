@@ -4,9 +4,11 @@ Finance numbers from the transactions table: fixed, parameterised SQL only (the 
 Every function returns numbers, not text, and takes the business, a time range [start, end) and `now`
 (the end is never later than now, so "today" means "today so far").
 
-"Sales" and "collections" both count customer UPI payments that succeeded:
+"Sales" are completed bills (any payment mode) for shops with bills - the shop dataset loaded by
+workflows.inventory.setup_db and kept current by data.unify. Shops with only UPI data (data/synthetic/) fall
+back to their UPI payments. "Collections" are always successful customer UPI payments:
     direction = 'credit' AND status = 'success' AND counterparty_type = 'customer'
-(personal transfers from family and supplier payments are not sales).
+(personal transfers from family and supplier payments are neither).
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ TZ = ZoneInfo(os.getenv("ALERT_TZ", "Asia/Kolkata"))
 class Totals:
     amount: Decimal
     count: int
+    noun: str = "payment"   # what was counted: "payment" or "bill"
 
 
 @dataclass
@@ -125,15 +128,39 @@ def _params(business_id: str, start: datetime, end: datetime, now: Optional[date
     return {"b": business_id, "start": start, "end": end, **extra}
 
 
-def sales(business_id: str, start: datetime, end: datetime, now: Optional[datetime] = None) -> Totals:
+_BILLS = f"""
+SELECT COALESCE(SUM(total), 0) AS amount, COUNT(*) AS count FROM sales
+WHERE merchant_id = %(b)s AND status = 'completed'
+  AND ts >= (%(start)s::timestamptz AT TIME ZONE '{TZ.key}') AND ts < (%(end)s::timestamptz AT TIME ZONE '{TZ.key}')
+"""
+
+
+def _has_rows(table: str, column: str, business_id: str) -> bool:
+    """Does the shop dataset table exist and have rows for this business? (Fixed table/column names only.)"""
     with get_conn() as conn:
-        row = conn.execute(_SALES, _params(business_id, start, end, now, status="success")).fetchone()
-    return Totals(row["amount"], row["count"])
+        if not conn.execute("SELECT to_regclass(%s) IS NOT NULL AS ok", (f"public.{table}",)).fetchone()["ok"]:
+            return False
+        return conn.execute(f"SELECT 1 FROM {table} WHERE {column} = %s LIMIT 1", (business_id,)).fetchone() is not None
+
+
+def has_bills(business_id: str) -> bool:
+    return _has_rows("sales", "merchant_id", business_id)
+
+
+def sales(business_id: str, start: datetime, end: datetime, now: Optional[datetime] = None) -> Totals:
+    """Completed bills if the shop has bills, else successful customer UPI payments."""
+    if has_bills(business_id):
+        with get_conn() as conn:
+            row = conn.execute(_BILLS, _params(business_id, start, end, now)).fetchone()
+        return Totals(row["amount"], row["count"], "bill")
+    return collections(business_id, start, end, now)
 
 
 def collections(business_id: str, start: datetime, end: datetime, now: Optional[datetime] = None) -> Totals:
-    """The same money as sales, asked about as "how much came in"."""
-    return sales(business_id, start, end, now)
+    """Successful customer UPI payments ("how much came in by UPI")."""
+    with get_conn() as conn:
+        row = conn.execute(_SALES, _params(business_id, start, end, now, status="success")).fetchone()
+    return Totals(row["amount"], row["count"])
 
 
 def failed_payments(business_id: str, start: datetime, end: datetime, now: Optional[datetime] = None) -> Totals:
@@ -150,6 +177,26 @@ def top_customers(business_id: str, start: datetime, end: datetime, now: Optiona
 
 
 def settled_today(business_id: str, now: datetime) -> Totals:
-    """Mocked T+1 settlement: yesterday's sales reach the bank today."""
+    """What reached the bank today: the shop's settlement records if it has them, else a mocked T+1
+    (yesterday's UPI collections)."""
     today = now.astimezone(TZ).date()
-    return sales(business_id, _midnight(today - timedelta(days=1)), _midnight(today))
+    if _has_rows("settlements", "merchant_id", business_id):
+        with get_conn() as conn:
+            row = conn.execute(
+                """SELECT COALESCE(SUM(net_amount), 0) AS amount, COALESCE(SUM(txn_count), 0)::int AS count
+                   FROM settlements WHERE merchant_id = %s AND settle_date = %s AND status = 'SETTLED'""",
+                (business_id, today)).fetchone()
+        return Totals(row["amount"], row["count"])
+    return collections(business_id, _midnight(today - timedelta(days=1)), _midnight(today))
+
+
+def bank_balance(business_id: str, now: datetime) -> Optional[tuple[Decimal, datetime]]:
+    """(balance, as of) from the shop's bank statement feed, or None if we don't have one."""
+    if not _has_rows("bank_ledger", "merchant_id", business_id):
+        return None
+    with get_conn() as conn:
+        row = conn.execute(
+            """SELECT balance_after, ts FROM bank_ledger
+               WHERE merchant_id = %s AND ts <= %s::timestamptz AT TIME ZONE %s ORDER BY ts DESC, entry_id DESC
+               LIMIT 1""", (business_id, now, TZ.key)).fetchone()
+    return (row["balance_after"], row["ts"]) if row else None
