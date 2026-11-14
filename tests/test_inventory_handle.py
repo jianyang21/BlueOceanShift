@@ -1,7 +1,7 @@
 """
 workflows.inventory.handle(text, phone): the inventory workflow's entry point for whatsapp/server.py, and how the
 bridge routes messages. Our stock answers come first; workflows.shop (used as it is) gets everything else.
-No Groq calls: the shop workflow and the classifier are replaced by fakes where they would be reached.
+No LLM calls: the shop workflow and the classifier are replaced by fakes where they would be reached.
 """
 import uuid
 
@@ -21,7 +21,7 @@ def shop_data(seeded_db):
 
 @pytest.fixture
 def shop_fallback(monkeypatch):
-    """workflows.shop.handle replaced by a fake that records what reached it (it would call Groq)."""
+    """workflows.shop.handle replaced by a fake that records what reached it (it would call the LLM)."""
     import workflows.shop as shop
     seen = []
     monkeypatch.setattr(shop, "handle", lambda text, phone: seen.append(text) or "SHOP REPLY")
