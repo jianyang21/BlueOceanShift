@@ -34,16 +34,28 @@ and change the port in `DATABASE_URL` to `5433`, then run `docker compose up -d 
 
 Schema changed? `docker compose down -v && docker compose up -d --wait && python -m db.seed` (wipes local data).
 
-### Demo data (synthetic Paytm UPI payments)
+### Demo data: one dataset for every workflow
+
+The inventory workflow's shop dataset (Sri Murugan Stores, Lakshmi Bakery & Sweets, Sri Sakthi Medicals) is the
+demo data for stock, bills, finance answers and alerts:
 
 ```bash
-python -m data.synthetic.generate --reset          # a year for every seeded business, in about 30 s
+pip install -r workflows/inventory/requirements.txt
+python -m workflows.inventory.setup_db --dataset ../merchant_bot_dataset_next   # once
+python -m data.unify          # on any day you demo: moves the dataset to end today, plants the scenarios (~1 min)
+```
+
+For those shops "sales" are completed bills (cash, UPI, card, khata), "UPI collected" is UPI payments, and
+"balance" comes from the bank statement. Details and the planted scenarios: `data/UNIFIED.md`.
+
+The older UPI-only shops (Sharma Kirana, Pune Megamart, Selvi Vegetables) still work:
+
+```bash
+python -m data.synthetic.generate --reset          # a year for each, in about 30 s
 python -m data.synthetic.live --business biz_sharma --every 5 --trend down   # one payment every 5 s
 ```
 
-Same seed and same day give the same rows. The planted demo scenarios (a slow day, a regular who stopped
-coming, a dairy-payment shortfall, a vendor near the GST threshold, Megamart sales slipping) and the SQL to
-check each are in `data/synthetic/SCENARIOS.md`.
+Their scenarios (including a vendor near the GST threshold) are in `data/synthetic/SCENARIOS.md`.
 
 ### Alerts that fire
 

@@ -42,7 +42,7 @@ from workflows.alerts.models import AdvisoryRule, Operator, ScheduledRule, Thres
 from workflows.alerts.notify import fire_alert
 from workflows.alerts.schedule import next_run
 from workflows.finance import queries
-from workflows.finance.handler import answer, payments, rupees
+from workflows.finance.handler import answer, counted, payments, rupees
 from workflows.finance.models import FinanceQuery
 
 load_dotenv()
@@ -179,7 +179,7 @@ def _finance_value(rule: ThresholdRule, business_id: str, now: datetime) -> Opti
         return None
     if rule.metric in SALES_METRICS:
         t = queries.sales(business_id, start, end, now)
-        return float(t.amount), f"Today's sales so far: {rupees(t.amount)} from {payments(t.count)}"
+        return float(t.amount), f"Today's sales so far: {rupees(t.amount)} from {counted(t)}"
     if rule.metric in FAILED_METRICS:
         t = queries.failed_payments(business_id, start, end, now)
         return float(t.count), f"{payments(t.count).capitalize()} failed today ({rupees(t.amount)})"

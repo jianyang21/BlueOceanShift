@@ -68,6 +68,8 @@ def fake_numbers(monkeypatch):
     """answer() with the queries replaced: sales Rs 12,340 / 86 now, Rs 11,426 before."""
     monkeypatch.setattr(queries, "sales", lambda b, s, e, now=None: Totals(Decimal(12340), 86) if s.date() == NOW.date()
                         else Totals(Decimal(11426), 80))
+    monkeypatch.setattr(queries, "collections", queries.sales)  # (UPI-only shop: the same money)
+    monkeypatch.setattr(queries, "bank_balance", lambda b, now: None)  # no bank statement feed
     monkeypatch.setattr(queries, "settled_today", lambda b, now: Totals(Decimal("9870.40"), 64))
     monkeypatch.setattr(queries, "failed_payments", lambda b, s, e, now=None: Totals(Decimal(1250), 3))
     monkeypatch.setattr(queries, "top_customers", lambda b, s, e, now=None: [Payer("Selvi", "selvi.m@okdemo",
@@ -85,7 +87,7 @@ def fake_numbers(monkeypatch):
         (FinanceQuery(metric="top_customers", period="this_month"),
          "Top customers this month:\n1. Selvi: ₹4,560 (12 payments)"),
         (FinanceQuery(metric="settlement"),
-         "₹9,870 from yesterday's 64 payments was settled to your bank today (settlement is next-day)."),
+         "₹9,870 was settled to your bank today, from 64 payments."),
     ],
 )
 def test_replies(fake_numbers, query, reply):
@@ -95,7 +97,7 @@ def test_replies(fake_numbers, query, reply):
 def test_balance_is_honest(fake_numbers):
     reply = answer(FinanceQuery(metric="balance"), "biz_sharma", NOW)
     assert reply.startswith("I can't see your bank balance.")
-    assert "₹12,340 from 86 payments" in reply and "₹9,870 of yesterday's collections" in reply
+    assert "₹12,340 from 86 payments" in reply and "₹9,870 was settled to your bank today" in reply
 
 
 def test_not_a_money_question(monkeypatch):
@@ -173,3 +175,15 @@ def test_answer_if_money_question(fake_numbers, monkeypatch):
     assert checked == []                                   # no RBAC check (or audit row) for non-money messages
     monkeypatch.setattr(handler, "extract_finance_query", lambda text, now: FinanceQuery(metric="sales"))
     assert handler.answer_if_money_question("sales?", "919800000001", NOW) == "Sales today: ₹12,340 from 86 payments."
+
+
+def test_balance_from_the_bank_statement_feed(fake_numbers, monkeypatch):
+    from datetime import datetime as dt
+    monkeypatch.setattr(queries, "bank_balance", lambda b, now: (Decimal("184512.50"), dt(2026, 11, 13, 20, 0)))
+    reply = answer(FinanceQuery(metric="balance"), "M001", NOW)
+    assert reply.startswith("Bank balance: ₹1,84,513 (bank statement, 13 Nov 20:00).")
+
+
+def test_bills_are_counted_as_bills(fake_numbers, monkeypatch):
+    monkeypatch.setattr(queries, "sales", lambda b, s, e, now=None: Totals(Decimal(28410), 112, "bill"))
+    assert answer(FinanceQuery(metric="sales"), "M001", NOW) == "Sales today: ₹28,410 from 112 bills."
