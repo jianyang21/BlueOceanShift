@@ -1,0 +1,13 @@
+{
+  "min_overall": 0.9,
+  "min_stage": {
+    "route": 0.95,
+    "kind": 0.95,
+    "items": 0.9,
+    "numbers": 1.0,
+    "access": 1.0,
+    "search": 0.9
+  },
+  "max_drop": 0.05,
+  "max_latency_p95_s": 2
+}
