@@ -35,24 +35,28 @@ TIMEOUT_SECONDS = 30
 
 @lru_cache(maxsize=1)
 def client() -> OpenAI:
-    return OpenAI(api_key=os.environ["SARVAM_API_KEY"], base_url=BASE_URL, timeout=TIMEOUT_SECONDS, max_retries=2)
+    return OpenAI(api_key=os.environ["SARVAM_API_KEY"], base_url=BASE_URL, timeout=TIMEOUT_SECONDS, max_retries=4)
 
 
-def _reasoning() -> dict:
+def _reasoning(level: Optional[str] = None) -> dict:
     # Sarvam turns thinking off with reasoning_effort=null (it rejects "none"); the openai package would
     # drop a None argument, so it goes in the raw body.
-    if REASONING in ("", "off", "none", "null"):
+    level = (level or REASONING).strip().lower()
+    if level in ("", "off", "none", "null"):
         return {"extra_body": {"reasoning_effort": None}}
-    return {"reasoning_effort": REASONING}
+    return {"reasoning_effort": level}
 
 
-def chat_json(messages: list[dict], client_: Optional[OpenAI] = None, model: Optional[str] = None) -> str:
+def chat_json(messages: list[dict], client_: Optional[OpenAI] = None, model: Optional[str] = None,
+              reasoning: Optional[str] = None, max_tokens: Optional[int] = None) -> str:
     """One JSON-mode completion at temperature 0; returns the message text ("" if empty).
-    `model` overrides SARVAM_LLM_MODEL for this call (the evals' judge uses a different model)."""
+    `model`, `reasoning` and `max_tokens` override the defaults for this call (the evals' judge thinks first,
+    and thinking needs room: it counts toward max_tokens)."""
     LIMITER.acquire(timeout=WAIT_SECONDS)
+    extra = {"max_tokens": max_tokens} if max_tokens else {}
     resp = (client_ or client()).chat.completions.create(
         model=model or MODEL, messages=messages, response_format={"type": "json_object"}, temperature=0,
-        **_reasoning())
+        **_reasoning(reasoning), **extra)
     return resp.choices[0].message.content or ""
 
 

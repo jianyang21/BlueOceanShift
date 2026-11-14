@@ -23,6 +23,8 @@ from evals.alerts_eval.scoring import STAGE_TEXT, check  # noqa: E402
 from llm import chat_json, client  # noqa: E402
 
 JUDGE_MODEL = os.getenv("EVAL_JUDGE_MODEL", "sarvam-105b")
+JUDGE_REASONING = os.getenv("EVAL_JUDGE_REASONING", "low")  # without thinking, scores for one answer swing 0.3-1.0
+JUDGE_MAX_TOKENS = 8192
 JUDGE_THRESHOLD = 0.7
 
 
@@ -60,9 +62,12 @@ class StageMetric(BaseMetric):
 class SarvamJudge(DeepEvalBaseLLM):
     """DeepEval's judge model, served by Sarvam through llm/ (same key, rate limit and JSON mode)."""
 
-    def __init__(self, model: str = JUDGE_MODEL):
-        self.model_name = model
+    def __init__(self, model: str = JUDGE_MODEL, reasoning: str = JUDGE_REASONING):
+        self.model_name, self.reasoning = model, reasoning
         super().__init__(model)
+
+    def _ask(self, messages: list[dict]) -> str:
+        return chat_json(messages, model=self.model_name, reasoning=self.reasoning, max_tokens=JUDGE_MAX_TOKENS)
 
     def load_model(self):
         return client()
@@ -70,7 +75,7 @@ class SarvamJudge(DeepEvalBaseLLM):
     def generate(self, prompt: str, schema=None, **kwargs):
         messages = [{"role": "system", "content": "Answer with one JSON object only."},
                     {"role": "user", "content": prompt}]
-        raw = chat_json(messages, model=self.model_name)
+        raw = self._ask(messages)
         if schema is None:
             return raw
         try:
@@ -78,7 +83,7 @@ class SarvamJudge(DeepEvalBaseLLM):
         except ValueError as e:  # one repair round, like the extractors
             messages += [{"role": "assistant", "content": raw},
                          {"role": "user", "content": f"That JSON failed validation:\n{e}\nReturn the corrected JSON only."}]
-            return schema.model_validate_json(chat_json(messages, model=self.model_name))
+            return schema.model_validate_json(self._ask(messages))
 
     async def a_generate(self, prompt: str, schema=None, **kwargs):
         return self.generate(prompt, schema=schema)
@@ -97,6 +102,8 @@ def clarification_judge(judge: DeepEvalBaseLLM | None = None) -> GEval:
             "Penalise a reply that assumes or invents a value (a number, time, day or item) the user never gave.",
             "Penalise a reply that asks about something else, asks several unrelated questions, or is not a question.",
             "Prefer one short, plain question a shop owner can answer in a few words on WhatsApp.",
+            "Asking the user to send the whole request again with the detail, and giving an example of how, is "
+            "correct and should not be penalised: the bot does not remember the previous message.",
         ],
         evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT, SingleTurnParams.EXPECTED_OUTPUT],
         model=judge or SarvamJudge(),

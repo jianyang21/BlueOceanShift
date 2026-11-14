@@ -39,5 +39,13 @@ def test_reasoning_level_is_passed_through(monkeypatch):
     assert fake.calls[0]["reasoning_effort"] == "low" and "extra_body" not in fake.calls[0]
 
 
+def test_one_call_can_override_model_reasoning_and_room(monkeypatch):
+    monkeypatch.setattr(llm, "REASONING", "off")
+    fake = FakeClient()
+    llm.chat_json([], fake, model="sarvam-105b", reasoning="low", max_tokens=8192)
+    call = fake.calls[0]
+    assert (call["model"], call["reasoning_effort"], call["max_tokens"]) == ("sarvam-105b", "low", 8192)
+
+
 def test_empty_reply_is_empty_text():
     assert llm.chat_json([], FakeClient(content=None)) == ""

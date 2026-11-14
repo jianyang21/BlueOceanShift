@@ -89,6 +89,7 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `LLM_RATE_LIMIT` | optional | LLM calls allowed per window, across all processes (default 120) |
 | `LLM_RATE_WINDOW` | optional | That window in seconds (default 60) |
 | `EVAL_JUDGE_MODEL` | alert eval | Sarvam model that judges clarifying questions (default `sarvam-105b`) |
+| `EVAL_JUDGE_REASONING` | alert eval | Judge thinking level (default `low`; `off` makes its scores unstable) |
 | `SARVAM_STT_MODEL` | optional | Sarvam speech-to-text model (default `saaras:v4`) |
 | `SARVAM_STT_MODE` | optional | `translate` (default: English text), `transcribe`, `codemix`, `translit` or `verbatim` |
 | `STT_RATE_LIMIT` | optional | Voice-note transcriptions allowed per window, across all processes (default 10) |
@@ -208,7 +209,7 @@ python -m evals.alerts_eval --previous old/summary.json    # adds "vs previous" 
 `.github/workflows/alerts-eval.yml` runs it at 07:00 IST every day (and from the Actions tab), compares
 with the previous run, puts the report in the job summary and keeps the files as an artifact. It needs the
 `SARVAM_API_KEY` repository secret. The run fails when a limit in `evals/alerts_eval/thresholds.json` isn't
-met: a stage or the overall rate below its minimum, or overall accuracy down more than 10 points since the
+met: a stage or the overall rate below its minimum, or overall accuracy down more than 8 points since the
 previous run. Results vary by about ±3 cases between runs even at temperature 0, so the limits leave room for
 that.
 
