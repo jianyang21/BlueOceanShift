@@ -4,6 +4,8 @@ Eval runner: how often the LLM steps read messages correctly, per field.
     python -m evals.run finance       [--limit 10] [--misses]
     python -m evals.run alerts        (slow: Groq's 8,000 tokens a minute allows ~3 alert extractions a minute)
     python -m evals.run classifier
+    python -m evals.run alerts --provider sarvam   (alerts only: the same prompt on Sarvam's chat model,
+                                                    SARVAM_EVAL_API_KEY / SARVAM_EVAL_MODEL; the bot is unchanged)
 
 Each line of evals/<name>.jsonl is {"text": ..., "expected": {field: value}}. A field can be dotted
 ("rule.alert_type"), and an expected list means any of those values is right (e.g. sales or collections).
@@ -28,9 +30,39 @@ def _finance(text: str) -> dict:
     return extract_finance_query(text, NOW).model_dump(mode="json")
 
 
+PROVIDER = "groq"
+
+
+class _SarvamChat:
+    """Just enough of the Groq/OpenAI client for extract_alert(): chat.completions.create(...) on Sarvam."""
+    URL = "https://api.sarvam.ai/v1/chat/completions"
+
+    def __init__(self):
+        import os
+        self.key = os.environ["SARVAM_EVAL_API_KEY"]
+        self.model = os.getenv("SARVAM_EVAL_MODEL", "sarvam-105b")
+        self.chat = self
+        self.completions = self
+
+    def create(self, model, messages, response_format=None, temperature=0, **_):
+        import re
+        from types import SimpleNamespace
+        import requests
+        r = requests.post(self.URL, headers={"api-subscription-key": self.key}, timeout=120,
+                          json={"model": self.model, "messages": messages, "temperature": temperature})
+        if r.status_code == 429:
+            raise RuntimeError(f"429 rate limit: {r.text[:200]}")
+        r.raise_for_status()
+        text = r.json()["choices"][0]["message"]["content"] or ""
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()   # reasoning, if the model shows it
+        m = re.search(r"\{.*\}", text, flags=re.S)                         # the JSON object, without fences
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=m.group(0) if m else text))])
+
+
 def _alerts(text: str) -> dict:
     from workflows.alerts.extractor import extract_alert
-    return extract_alert(text).model_dump(mode="json")
+    client = _SarvamChat() if PROVIDER == "sarvam" else None
+    return extract_alert(text, client=client).model_dump(mode="json")
 
 
 def _classifier(text: str) -> dict:
@@ -52,12 +84,19 @@ def matches(actual: Any, expected: Any) -> bool:
 
 
 def read_with_retry(reader: Callable[[str], dict], text: str) -> dict:
-    """One retry after a pause, for rate limits (Groq allows 8,000 tokens a minute)."""
-    try:
-        return reader(text)
-    except Exception:
-        time.sleep(30)
-        return reader(text)
+    """Wait out rate limits (Groq allows 8,000 tokens a minute) so they are never scored as wrong answers;
+    any other error gets one retry after a pause."""
+    for attempt in range(6):
+        try:
+            return reader(text)
+        except Exception as e:
+            if "tokens per day" in str(e).lower():   # can't be waited out: a score now would be meaningless
+                raise SystemExit(f"\nStopped: the LLM's daily token limit is used up, try later. ({str(e)[:200]})")
+            rate_limited = "429" in str(e) or "rate limit" in str(e).lower()
+            if attempt == 5 or (attempt >= 1 and not rate_limited):
+                raise
+            time.sleep(30 if rate_limited else 10)
+    raise AssertionError("unreachable")
 
 
 def run(name: str, limit: int | None = None, show_misses: bool = False) -> dict[str, float]:
@@ -96,7 +135,11 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("name", choices=sorted(READERS))
     ap.add_argument("--limit", type=int, help="only the first N messages")
     ap.add_argument("--misses", action="store_true", help="list every wrong field")
+    ap.add_argument("--provider", choices=["groq", "sarvam"], default="groq",
+                    help="alerts only: which LLM reads the messages (default: groq, what the bot uses)")
     args = ap.parse_args(argv)
+    global PROVIDER
+    PROVIDER = args.provider
     run(args.name, args.limit, args.misses)
 
 

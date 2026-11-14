@@ -108,6 +108,8 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `SARVAM_API_KEY` | voice notes | Sarvam AI key for speech to text on WhatsApp voice notes |
 | `SARVAM_STT_MODEL` | optional | Sarvam speech-to-text model (default `saaras:v4`) |
 | `SARVAM_STT_MODE` | optional | `translate` (default: English text), `transcribe`, `codemix`, `translit` or `verbatim` |
+| `SARVAM_EVAL_API_KEY` | alerts eval on Sarvam | Sarvam key for `python -m evals.run alerts --provider sarvam` only |
+| `SARVAM_EVAL_MODEL` | optional | Sarvam chat model for that eval (default `sarvam-105b`) |
 | `STT_RATE_LIMIT` | optional | Voice-note transcriptions allowed per window, across all processes (default 10) |
 | `STT_RATE_WINDOW` | optional | That window in seconds (default 60) |
 | `INVENTORY_CACHE_DIR` | optional | Cache for bill-photo results (default `~/.cache/blueoceanshift/bills`) |
