@@ -70,6 +70,14 @@ Scheduled alerts fire at their time; "above X" thresholds fire as soon as today'
 "below X" thresholds are checked at `ALERT_EOD_TIME`; advisories run at `ADVISORY_TIME`.
 Inventory thresholds wait for `workflows.inventory.metric_value()`.
 
+**No duplicate alerts** (`workflows/alerts/dedupe.py`): asking again for an alert that is already active
+creates nothing ("You already have this alert"). Asking for the same thing with a new value updates it:
+"sales below 4000" when "sales below 5000" exists becomes one alert at 4000. The same thing means the same
+people (business, scope, department; the creator for personal alerts) and the same metric, item and
+direction (thresholds), the same metric, item and pattern (advisories), or the very same schedule (two
+reminders at different times are two reminders). A unique index on `alerts.dedupe_key` over active alerts
+keeps this true when two messages arrive at once. Alerts saved before this have no key and aren't matched.
+
 **Advisory alerts** ("let me know if Maggi sales are dropping") are checked once a night (weekly ones every 7 days):
 
 ```
