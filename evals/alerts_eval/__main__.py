@@ -12,7 +12,7 @@ Cases with a missing detail ("clarify") also get their clarifying question judge
 
 Writes summary.json, report.md and cases.jsonl to --out (default evals/results/alerts), adds the report to the
 GitHub job summary when run in Actions, and exits 1 when a threshold in thresholds.json isn't met.
-Alerts created by the end-to-end cases are deleted afterwards.
+Alerts created by the end-to-end cases are deleted right after each case, so the cases stay independent.
 """
 from __future__ import annotations
 
@@ -101,8 +101,9 @@ def run_e2e(case: dict, counter: CallCounter, created: list[str]) -> CaseResult:
     counter.n, start = 0, time.perf_counter()
     try:
         out = process_alert(case["text"], phone=ROLES[case["as"]])
-        if out.alert_id:
-            created.append(out.alert_id)
+        if out.alert_id and out.status == "created":
+            # Deleted at once: a later case asking for the same alert would otherwise get "exists".
+            _cleanup([out.alert_id])
         scope = out.decision.scope.value if out.status == "created" and out.decision else None
         r.actual = {"status": out.status, "scope": scope, "message": out.message}
     except Exception as e:

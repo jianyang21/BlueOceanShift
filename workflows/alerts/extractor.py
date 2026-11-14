@@ -26,10 +26,12 @@ from zoneinfo import ZoneInfo
 import psycopg
 from dotenv import load_dotenv
 from openai import OpenAI
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from workflows.alerts.models import AlertExtraction, ScheduledRule
+from workflows.alerts.dedupe import dedupe_key, describe, subject
+from workflows.alerts.models import AlertExtraction, AlertRule, AlertRuleAdapter, ScheduledRule
 from workflows.alerts.schedule import next_run
 from db import get_conn
 from llm import chat_json
@@ -99,7 +101,9 @@ JSON Schema:
 
 @dataclass
 class AlertResult:
-    status: str  # "created" | "denied" | "needs_clarification" | "not_alert"
+    # "created" | "exists" (the same alert is already active) | "updated" (its value changed)
+    # | "denied" | "needs_clarification" | "not_alert"
+    status: str
     message: str  # ready to send back on WhatsApp
     alert_id: Optional[str] = None
     extraction: Optional[AlertExtraction] = None
@@ -238,42 +242,70 @@ def _settle(extraction: AlertExtraction, text: str) -> AlertExtraction:
 # --------------------------------------------------------------------------- #
 INSERT_SQL = """
 INSERT INTO alerts (alert_id, business_id, created_by, alert_type, domain, scope,
-                    department_id, rule, source_text, visible_ppl, next_run_at)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    department_id, rule, source_text, visible_ppl, next_run_at, dedupe_key)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 """
+FIND_SQL = "SELECT alert_id, rule, created_at FROM alerts WHERE dedupe_key = %s AND is_active FOR UPDATE"
+# A changed value starts afresh: no cooldown from the old value, and the runner picks the next check time.
+UPDATE_SQL = """
+UPDATE alerts SET rule = %s, domain = %s, source_text = %s, visible_ppl = %s, next_run_at = %s,
+                  last_fired_at = NULL
+ WHERE alert_id = %s
+"""
+
+
+@dataclass
+class Stored:
+    status: str                         # "created" | "exists" | "updated"
+    alert_id: str
+    previous: Optional[AlertRule] = None   # the rule before an update
+    created_at: Optional[datetime] = None  # when the existing alert was made ("exists" / "updated")
+
+
+def store_alert(conn: psycopg.Connection, extraction: AlertExtraction, decision: Decision, source_text: str,
+                now: Optional[datetime] = None) -> Stored:
+    """Save an alert the gate has already allowed, unless the same alert is active already (see dedupe.py):
+    then nothing changes ("exists"), or only its value does ("updated").
+    Scheduled alerts get next_run_at (run_at for "once", else the next cron time); workers/alert_runner.py
+    sets it up for the others."""
+    assert extraction.rule is not None and decision.allowed
+    rule = extraction.rule
+    # Personal alerts go only to the creator, so extra named people are dropped.
+    visible = [] if decision.scope is Scope.PERSONAL else list(dict.fromkeys(extraction.visible_to))
+    next_run_at = (next_run(rule, now or datetime.now(ZoneInfo(rule.timezone)))
+                   if isinstance(rule, ScheduledRule) else None)
+    key = dedupe_key(rule, decision.business_id, decision.scope.value, decision.department_id, decision.user_id)
+    cur = conn.cursor(row_factory=dict_row)
+
+    existing = cur.execute(FIND_SQL, (key,)).fetchone()
+    if existing is None:
+        alert_id = str(uuid.uuid4())
+        try:
+            with conn.transaction():  # a savepoint: losing the race below undoes only this insert
+                cur.execute(INSERT_SQL, (alert_id, decision.business_id, decision.user_id, rule.alert_type,
+                                         extraction.domain, decision.scope.value, decision.department_id,
+                                         Jsonb(rule.model_dump(mode="json")), source_text, Jsonb(visible),
+                                         next_run_at, key))
+        except psycopg.errors.UniqueViolation:  # the same alert was saved a moment ago by another message
+            existing = cur.execute(FIND_SQL, (key,)).fetchone()
+        else:
+            conn.commit()
+            return Stored("created", alert_id)
+
+    old = AlertRuleAdapter.validate_python(existing["rule"])
+    if old == rule:
+        conn.commit()
+        return Stored("exists", existing["alert_id"], created_at=existing["created_at"])
+    cur.execute(UPDATE_SQL, (Jsonb(rule.model_dump(mode="json")), extraction.domain, source_text, Jsonb(visible),
+                             next_run_at, existing["alert_id"]))
+    conn.commit()
+    return Stored("updated", existing["alert_id"], previous=old, created_at=existing["created_at"])
 
 
 def save_alert(conn: psycopg.Connection, extraction: AlertExtraction, decision: Decision, source_text: str,
                now: Optional[datetime] = None) -> str:
-    """Insert an alert the gate has already allowed. Returns the new alert_id.
-    Scheduled alerts get next_run_at (run_at for "once", else the next cron time); workers/alert_runner.py
-    sets it up for the others."""
-    assert extraction.rule is not None and decision.allowed
-    alert_id = str(uuid.uuid4())
-    # Personal alerts go only to the creator, so extra named people are dropped.
-    visible = [] if decision.scope is Scope.PERSONAL else list(dict.fromkeys(extraction.visible_to))
-    rule = extraction.rule
-    next_run_at = (next_run(rule, now or datetime.now(ZoneInfo(rule.timezone)))
-                   if isinstance(rule, ScheduledRule) else None)
-    with conn.cursor() as cur:
-        cur.execute(
-            INSERT_SQL,
-            (
-                alert_id,
-                decision.business_id,
-                decision.user_id,
-                extraction.rule.alert_type,
-                extraction.domain,
-                decision.scope.value,
-                decision.department_id,
-                Jsonb(extraction.rule.model_dump(mode="json")),
-                source_text,
-                Jsonb(visible),
-                next_run_at,
-            ),
-        )
-    conn.commit()
-    return alert_id
+    """store_alert(), returning only the alert_id (new or the existing one)."""
+    return store_alert(conn, extraction, decision, source_text, now).alert_id
 
 
 _SCOPE_TEXT = {
@@ -354,15 +386,28 @@ def process_alert(text: str, phone: str, conn: Optional[psycopg.Connection] = No
     own_conn = conn is None
     conn = conn or get_conn()
     try:
-        alert_id = save_alert(conn, extraction, decision, text)
+        stored = store_alert(conn, extraction, decision, text)
     finally:
         if own_conn:
             conn.close()
 
-    msg = f"{extraction.rule.alert_type.capitalize()} alert created {_SCOPE_TEXT[decision.scope]}."
+    rule, scope_text = extraction.rule, _SCOPE_TEXT[decision.scope]
+    if stored.status == "exists":
+        made = stored.created_at.astimezone(ZoneInfo(DEFAULT_TZ)) if stored.created_at else None
+        since = f"{made.day} {made:%b}" if made else ""
+        msg = (f"You already have this {rule.alert_type} alert {scope_text}"
+               f"{f' (set on {since})' if since else ''}. Nothing new was created.")
+        return AlertResult("exists", msg, alert_id=stored.alert_id, extraction=extraction, decision=decision)
+    if stored.status == "updated":
+        now_text, was_text = describe(rule), describe(stored.previous)
+        change = f": now {now_text} (was {was_text})" if now_text != was_text else ""
+        msg = f"Updated your {subject(rule)} alert {scope_text}{change}. No second alert was added."
+        return AlertResult("updated", msg, alert_id=stored.alert_id, extraction=extraction, decision=decision)
+
+    msg = f"{rule.alert_type.capitalize()} alert created {scope_text}."
     if decision.scope is Scope.PERSONAL and extraction.visible_to:
         msg += " (Others you named weren't added, since this alert is just for you.)"
     if decision.note:
         msg += f" {decision.note}"
-    return AlertResult("created", msg, alert_id=alert_id, extraction=extraction, decision=decision)
+    return AlertResult("created", msg, alert_id=stored.alert_id, extraction=extraction, decision=decision)
 

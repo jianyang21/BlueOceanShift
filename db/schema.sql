@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS memberships (
     valid_until    TIMESTAMPTZ,                  -- NULL = permanent; set for seasonal/temporary staff
     is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    -- What the alert watches, hashed (workflows/alerts/dedupe.py): one active alert per key.
+    dedupe_key     VARCHAR(64),
     FOREIGN KEY (business_id, department_id)
         REFERENCES departments(business_id, department_id) ON DELETE CASCADE,
     CONSTRAINT owner_has_no_department
@@ -110,11 +112,20 @@ CREATE TABLE IF NOT EXISTS alerts (
     next_run_at    TIMESTAMPTZ,
     last_fired_at  TIMESTAMPTZ,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    -- What the alert watches, hashed (workflows/alerts/dedupe.py): one active alert per key.
+    dedupe_key     VARCHAR(64),
     FOREIGN KEY (business_id, department_id)
         REFERENCES departments(business_id, department_id) ON DELETE CASCADE,
     CONSTRAINT rule_type_matches  CHECK (rule->>'alert_type' = alert_type),
     CONSTRAINT department_scope   CHECK ((scope = 'department') = (department_id IS NOT NULL))
 );
+
+-- For databases made before dedupe_key existed.
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS dedupe_key VARCHAR(64);
+
+-- No duplicate alerts: asking again for an active alert finds it instead (workflows/alerts/extractor.py).
+CREATE UNIQUE INDEX IF NOT EXISTS uq_alerts_active_dedupe
+    ON alerts (dedupe_key) WHERE is_active;
 
 -- Scheduler / nightly advisory job: "load all active alerts of type X".
 CREATE INDEX IF NOT EXISTS idx_alerts_active_type
