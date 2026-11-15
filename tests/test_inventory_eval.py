@@ -63,3 +63,16 @@ def test_bill_lines_pair_by_product_then_name():
     pairs = align(truth, lines)
     assert pairs[1][1]["sku"] == "K009" and pairs[0][1]["written_as"] == "pundu"
     assert close(104.0, 104.2) and not close(100, 104) and not close(None, 1)
+
+
+def test_latency_percentiles_overall_and_by_group():
+    results = []
+    for i in range(100):                            # 10 ms .. 1000 ms
+        r = _case(f"c{i}", ("route", True))
+        r.group, r.latency_s = ("search" if i % 2 else "item"), (i + 1) / 100
+        results.append(r)
+    s = summarize(results, {})
+    assert s["latency_s"] == {"p50": 0.51, "p95": 0.95, "p99": 0.99, "max": 1.0, "n": 100}
+    assert set(s["latency_by_group_s"]) == {"item", "search"} and s["latency_by_group_s"]["search"]["n"] == 50
+    md = markdown(s, None, [])
+    assert "| p50 | p95 | p99 |" in md and "| **all** | 100 | 510 ms | 950 ms | 990 ms | 1,000 ms |" in md
