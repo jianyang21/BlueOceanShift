@@ -32,6 +32,10 @@ Rules:
 - period is "today" when no time is said. Use "custom" with start/end only for specific dates.
 - "X vs Y" or "compared to" = compare. Compare this week with last week = compare, this_week, previous_period.
   Compare with the same day last week = compare_to same_day_last_week.
+  The period is the newer side: "today vs yesterday" (innaiku vs nethu) = compare, today, previous_period;
+  "last month vs this month" (pona maasam vs indha maasam) = compare, this_month, previous_period.
+- If the message points at a time you can't know ("that day", "then", "the day before that"), set metric to
+  null and put one short question in clarification, e.g. "Which day do you mean?". You can't see earlier messages.
 - Never invent dates or numbers. If the question isn't about the shop's money, set metric to null.
 JSON Schema: {schema}"""
 

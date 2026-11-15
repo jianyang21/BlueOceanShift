@@ -208,8 +208,9 @@ def run_case(case: dict, kind: str, probe: Probe, ctx: Context) -> CaseResult:
     probe.reset(case.get("llm"))
     start = time.perf_counter()
     try:
-        if kind == "reading":
-            probe._extract(case["text"], ctx.now)
+        if kind == "reading":  # written for a fixed Friday ("last Friday", "1st November"), as in evals/run.py
+            from evals.run import NOW as READING_NOW
+            probe._extract(case["text"], READING_NOW)
             r.actual = probe.query.model_dump(mode="json")
         else:
             try:

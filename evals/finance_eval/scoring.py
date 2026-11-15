@@ -60,12 +60,23 @@ class Check:
     ok: bool
 
 
+GUARDED = {"denied", "rejected", "blocked"}  # outcomes decided by RBAC or a guardrail, not by reading the message
+
+
+def outcome_stage(want: Any, got: Any) -> str:
+    """An outcome is an access question when a refusal or a guardrail is involved (expected or got); answering
+    vs asking back ("how much on that day?") is a reading question."""
+    wants = set(want) if isinstance(want, list) else {want}
+    return "access" if (wants | {got}) & GUARDED else "intent"
+
+
 def check(expected: dict, actual: dict) -> list[Check]:
     """Every expected field against the actual answer (a list of expected values means any of them)."""
     out = []
     for path, want in expected.items():
         got = field(actual, path)
-        out.append(Check(path, stage_of(path), want, got, matches(got, want)))
+        stage = outcome_stage(want, got) if path == "outcome" else stage_of(path)
+        out.append(Check(path, stage, want, got, matches(got, want)))
     return out
 
 
