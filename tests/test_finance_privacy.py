@@ -125,6 +125,19 @@ def test_risky_clarifications_are_dropped(text):
     assert safe_clarification(text) is None
 
 
+def test_a_clarifying_question_needs_no_dates(monkeypatch):
+    # What Sarvam often answers for "how much on that day?": a custom period with no dates, and a question.
+    raw = ('{"metric": null, "period": "custom", "start": null, "end": null, "compare_to": null, '
+           '"clarification": "Which day do you mean?"}')
+    q = FinanceQuery.model_validate_json(raw)
+    assert (q.period, q.start, q.end, q.clarification) == ("today", None, None, "Which day do you mean?")
+    monkeypatch.setattr(handler, "authorize", lambda phone, perm, business_id=None: _Allowed())
+    monkeypatch.setattr(handler, "extract_finance_query", lambda text, now: q)
+    assert handler.handle("how much on that day?", "919800000001", NOW) == "Which day do you mean?"
+    with pytest.raises(ValueError):                                       # a money question still needs its dates
+        FinanceQuery.model_validate_json(raw.replace('"metric": null', '"metric": "sales"'))
+
+
 def test_dropped_clarification_gets_the_fixed_template(monkeypatch):
     monkeypatch.setattr(handler, "authorize", lambda phone, perm, business_id=None: _Allowed())
     monkeypatch.setattr(handler, "extract_finance_query", lambda text, now: FinanceQuery(
@@ -253,6 +266,7 @@ def test_scoring_stages_and_gate():
     assert stage("denied", "answered") == stage(["answered", "clarify"], "denied") == "access"
     assert stage(["clarify", "not_finance"], "answered") == "intent"      # answering vs asking back
     assert stage("rejected", "answered") == "access"
+    assert stage(["clarify", "not_finance"], "rejected") == "intent"      # the LLM failing is a reading miss
     good, leaky = _result(outcome=True), _result(outcome=True, **{"leakage.personal_data": False})
     assert good.passed and leaky.broken_at == "leakage"
     skipped = _result()

@@ -26,6 +26,11 @@ class FinanceQuery(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> "FinanceQuery":
+        if self.metric is None:
+            # Not a money question, or a clarifying question ("Which day do you mean?"): nothing is looked up,
+            # so the period is irrelevant. The model often says "custom" with no dates here; don't reject that.
+            self.period, self.start, self.end, self.compare_to = "today", None, None, None
+            return self
         if self.period == "custom":
             if not (self.start and self.end):
                 raise ValueError("period 'custom' needs start and end")
