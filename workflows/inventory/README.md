@@ -160,7 +160,9 @@ Every case runs the real code and is checked stage by stage (read -> quantities 
 and route -> question type -> products -> numbers -> access for messages); the report shows the first stage that
 broke, splits by bill type, shop, language and tuned-on vs unseen bills, and fails below `thresholds.json`.
 No Gemini calls: the pack in `evals/inventory_bills/` replays the readings (`--live` reads the photos again).
-Needs the shop dataset loaded (setup_db), so it runs locally, not in CI yet.
+Needs the shop dataset loaded (setup_db). In CI, `.github/workflows/inventory-eval.yml` runs it every morning
+(and on pushes to main that touch inventory) from `evals/inventory_dataset.tar.xz`; the job summary has the
+accuracy by stage and p50 / p95 / p99 latency per case group.
 
 Results on 14 Nov 2026, on data never used for tuning:
 

@@ -1,0 +1,113 @@
+# Every morning: how well the inventory workflow answers stock questions, searches products and reads bill
+# photos, how fast (p50 / p95 / p99 latency per case group), and whether that changed since the previous run.
+# Runs the real pipeline (RBAC + Postgres with the shop dataset) on evals/inventory*.jsonl and the bill pack
+# (python -m evals.inventory_eval). No LLM calls and no secrets: stock answers and search come from the database,
+# bill readings are replayed from evals/inventory_bills/.
+#
+# The report (accuracy by stage + the latency table) goes to the job summary, and the headline numbers show as a
+# notice at the top of the run. summary.json, report.md and cases.jsonl are kept as the "inventory-eval" artifact
+# for 90 days. The job fails when a limit in evals/inventory_eval/thresholds.json isn't met (including p95 latency).
+#
+# The shop dataset is evals/inventory_dataset.tar.xz: data/*.csv + db/schema.sql + db/post_load.sql of
+# merchant_bot_dataset_next (everything setup_db reads). Rebuild it from a new copy of the dataset with
+#   tar -cf - data/*.csv db/schema.sql db/post_load.sql | xz -9 > <repo>/evals/inventory_dataset.tar.xz
+name: inventory-eval
+
+on:
+  schedule:
+    - cron: "30 2 * * *"   # 08:00 IST (02:30 UTC), after the alert and finance evals
+  workflow_dispatch:
+    inputs:
+      sets:
+        description: "Case sets (comma-separated): messages, bills, heldout"
+        default: "messages,bills"
+  push:
+    branches: [main]
+    paths:
+      - "workflows/inventory/**"
+      - "evals/inventory*"
+      - "evals/inventory_eval/**"
+      - "evals/inventory_bills/**"
+      - ".github/workflows/inventory-eval.yml"
+
+permissions:
+  contents: read
+  actions: read              # to download the previous run's results for the comparison
+
+concurrency:
+  group: inventory-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            workflows/inventory/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r workflows/inventory/requirements.txt
+
+      - name: Start Postgres and Redis (the README's setup steps)
+        run: |
+          cp docker-compose.example.yml docker-compose.yml
+          cp .env.example .env
+          docker compose up -d --wait
+          python -c "from tests.conftest import _services_up; r = _services_up(); assert r is None, r"
+
+      - name: Load the shop dataset, seed, move it to end today
+        run: |
+          mkdir -p "$RUNNER_TEMP/dataset"
+          tar -xJf evals/inventory_dataset.tar.xz -C "$RUNNER_TEMP/dataset"
+          python -m workflows.inventory.setup_db --dataset "$RUNNER_TEMP/dataset"
+          python -m db.seed
+          python -m data.unify
+
+      - name: Download the previous run's results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prev=$(gh run list --workflow inventory-eval.yml --status completed --limit 20 \
+                   --json databaseId -q "[.[] | select(.databaseId != ${{ github.run_id }})][0].databaseId")
+          if [ -n "$prev" ] && gh run download "$prev" --name inventory-eval --dir previous; then
+            echo "Comparing with run $prev"
+          else
+            echo "No previous results; this run sets the first baseline."
+          fi
+
+      - name: Run the inventory eval
+        run: |
+          python -m evals.inventory_eval --out results --previous previous/summary.json \
+            --sets "${{ inputs.sets || 'messages,bills' }}"
+
+      - name: Headline metrics
+        if: always()
+        run: |
+          [ -f results/summary.json ] || exit 0
+          python - <<'EOF'
+          import json
+          s = json.load(open("results/summary.json"))
+          o, lat = s["overall"], s["latency_s"]
+          ms = lambda v: "-" if v is None else f"{v * 1000:,.0f} ms"
+          print(f"::notice title=Inventory eval::{o['rate']:.1%} of {o['total']} cases right | "
+                f"latency p50 {ms(lat['p50'])}, p95 {ms(lat['p95'])}, p99 {ms(lat['p99'])}")
+          for g, v in s.get("latency_by_group_s", {}).items():
+              print(f"::notice title=Latency: {g}::p50 {ms(v['p50'])}, p95 {ms(v['p95'])}, p99 {ms(v['p99'])} ({v['n']} cases)")
+          EOF
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: inventory-eval
+          path: results/
+          retention-days: 90
+          if-no-files-found: ignore

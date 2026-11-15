@@ -111,6 +111,10 @@ def summarize(results: list[CaseResult], meta: dict) -> dict:
             p, t = fields.get(c.field, (0, 0))
             fields[c.field] = (p + c.ok, t + 1)
     lat = [r.latency_s for r in results if r.error is None]
+    lat_group = {}
+    for r in results:
+        if r.error is None:
+            lat_group.setdefault(r.group, []).append(r.latency_s)
     return {
         "meta": meta,
         "overall": _rate(sum(r.passed for r in results), len(results)),
@@ -124,11 +128,17 @@ def summarize(results: list[CaseResult], meta: dict) -> dict:
         "tags": {t: {k: v for k, v in by(lambda r: str(r.tags.get(t))).items() if k != "None"}
                  for t in sorted({t for r in results for t in r.tags})},
         "bills": _bills(results),
-        "latency_s": {"p50": _pct(lat, 0.5), "p95": _pct(lat, 0.95)},
+        "latency_s": _latency(lat),
+        "latency_by_group_s": {g: _latency(xs) for g, xs in sorted(lat_group.items())},
         "failures": [{"id": r.id, "text": r.text, "broke_at": r.broke_at, "error": r.error,
                       "checks": [vars(c) for c in r.checks if not c.ok], "reply": r.reply[:400]}
                      for r in results if not r.passed],
     }
+
+
+def _latency(xs: list[float]) -> dict:
+    return {"p50": _pct(xs, 0.5), "p95": _pct(xs, 0.95), "p99": _pct(xs, 0.99),
+            "max": round(max(xs), 3) if xs else None, "n": len(xs)}
 
 
 def _bills(results: list[CaseResult]) -> dict:
@@ -212,8 +222,7 @@ def markdown(summary: dict, previous: Optional[dict], problems: list[str]) -> st
                   f"**{b['silent_wrong_lines']} wrong lines would be saved without asking**{was}; "
                   f"{b['questions_per_bill']} questions per bill for a new shop "
                   f"({b['bills_without_questions']} bills saved with no question); {b['llm_calls']} Gemini calls.", ""]
-    lat = summary["latency_s"]
-    lines += [f"Latency: p50 {lat['p50']}s, p95 {lat['p95']}s.", ""]
+    lines += _latency_table(summary, prev)
     was_failing = {f["id"] for f in prev.get("failures") or []}
     now_failing = {f["id"] for f in summary["failures"]}
     if previous:
@@ -226,6 +235,23 @@ def markdown(summary: dict, previous: Optional[dict], problems: list[str]) -> st
             lines.append(f"| {f['id']} | {f['text']} | {f['broke_at']} | {c['field']}: {_cell(c['expected'])} "
                          f"| {_cell(c['got'])} |")
     return "\n".join(lines) + "\n"
+
+
+def _ms(v: Optional[float]) -> str:
+    return "-" if v is None else f"{v * 1000:,.0f} ms"
+
+
+def _latency_table(summary: dict, prev: dict) -> list[str]:
+    """Per case, the time from message (or photo) in to reply out; failed-with-error cases are left out."""
+    out = ["### Latency", "", "| | cases | p50 | p95 | p99 | max | p95 vs previous |", "|---|---|---|---|---|---|---|"]
+    rows = [("**all**", summary["latency_s"], prev.get("latency_s") or {})]
+    rows += [(g, v, (prev.get("latency_by_group_s") or {}).get(g) or {})
+             for g, v in summary.get("latency_by_group_s", {}).items()]
+    for name, v, pv in rows:
+        d = "-" if v.get("p95") is None or pv.get("p95") is None else f"{(v['p95'] - pv['p95']) * 1000:+,.0f} ms"
+        out.append(f"| {name} | {v.get('n', '-')} | {_ms(v.get('p50'))} | {_ms(v.get('p95'))} | {_ms(v.get('p99'))} "
+                   f"| {_ms(v.get('max'))} | {d} |")
+    return out + [""]
 
 
 def _cell(v: Any) -> str:

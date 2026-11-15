@@ -4,7 +4,8 @@ Inventory workflow eval: how well inventory understands shop owners, where it br
     python -m evals.inventory_eval                             # every case set
     python -m evals.inventory_eval --previous old/summary.json # adds "vs previous" and the drop check
 
-Needs Postgres with the shop dataset (python -m workflows.inventory.setup_db --dataset ...; python -m data.unify).
+Needs Postgres with the shop dataset (python -m workflows.inventory.setup_db --dataset ...; python -m data.unify);
+evals/inventory_dataset.tar.xz is that dataset, which .github/workflows/inventory-eval.yml loads in CI.
 No LLM calls by default: stock answers and search come from the database, bill readings are replayed from the pack.
 
     python -m evals.inventory_eval --sets heldout   # the honest accuracy: messages never used to fix anything
@@ -19,7 +20,7 @@ Case sets:
                                             (in a sandbox: the database is left exactly as it was)
 
 Writes summary.json, report.md and cases.jsonl to --out (default evals/results/inventory), adds the report to the
-GitHub job summary when run in Actions, and exits 1 when a limit in thresholds.json isn't met.
+GitHub job summary when run in Actions (with p50/p95/p99 latency per case group), and exits 1 when a limit in thresholds.json isn't met.
 """
 from __future__ import annotations
 
