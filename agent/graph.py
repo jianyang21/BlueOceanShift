@@ -7,8 +7,9 @@
 
 identify   who is this? Unregistered or inactive numbers stop here and get no reply (no LLM is called).
 commands   replies that need no planning: STOP (an alert notification), team commands and choosing a
-           business, and YES/NO to a sale waiting for confirmation. These are stateful and must see the
-           message first.
+           business, YES/NO to a sale waiting for confirmation, and "report" / "dashboard" (the shop report
+           and dashboard link, sent straight to the stock tool: no planner tool describes it). The stateful
+           ones must see the message first.
 plan       splits the message into tasks, one per tool (agent/planner.py).
 run_task   runs one task's tool. Tasks run in parallel; one failing never stops the others.
 compose    joins the replies in the message's order.
@@ -28,13 +29,20 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
 from agent.state import AgentResult, AgentState, Task, TaskInput, TaskResult
-from agent.tools import HELP, HELP_REPLY, TOOLS, Tool
+from agent.tools import HELP, HELP_REPLY, STOCK_QUERY, TOOLS, Tool
 from rbac import Principal
 
 log = logging.getLogger(__name__)
 
 ERROR_REPLY = "Sorry, something went wrong on our side. Please try again in a minute."
 PART_ERROR_REPLY = 'Sorry, I couldn\'t finish this part: "{request}". Please send it again in a minute.'
+
+
+def is_report_request(text: str) -> bool:
+    """'report', 'dashboard', 'my report please'...: the exact phrases the inventory workflow answers with the
+    shop report and dashboard link (workflows/inventory/ask.py)."""
+    from workflows.inventory.ask import REPORT
+    return bool(REPORT.fullmatch((text or "").strip().lower().strip(" ?!.")))
 
 
 @dataclass(frozen=True)
@@ -48,6 +56,7 @@ class Deps:
     confirm_sale: Callable[[str, Principal], Optional[str]]
     plan: Callable[[str], list[Task]]
     tools: Mapping[str, Tool] = field(default_factory=lambda: TOOLS)
+    is_report: Callable[[str], bool] = is_report_request
 
 
 def default_deps() -> Deps:
@@ -89,6 +98,8 @@ def build_graph(deps: Deps):
                 category = "Team"
             elif (reply := deps.confirm_sale(text, principal)) is not None:
                 category = "Shop"
+            elif deps.is_report(text):
+                category, reply = "Report", deps.tools[STOCK_QUERY].run(text, state["phone"])
             else:
                 return {"ms": {"commands": _ms(started)}}
         except Exception as e:

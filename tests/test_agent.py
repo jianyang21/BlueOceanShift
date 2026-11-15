@@ -136,6 +136,20 @@ def test_sale_confirmation_skips_the_planner():
     assert (out.category, out.reply) == ("Shop", "Saved: 5 Hamam soap to Suganya.")
 
 
+@pytest.mark.parametrize("text", ["report", "Report", "dashboard", "my report please", "weekly report?"])
+def test_report_goes_straight_to_the_stock_tool(text):
+    send, asked = make(boom, replies={STOCK_QUERY: "This week: Rs 42k sales.\nhttps://x/d/tok"})
+    out = send(text)
+    assert (out.category, out.reply) == ("Report", "This week: Rs 42k sales.\nhttps://x/d/tok")
+    assert asked == [(STOCK_QUERY, text)]
+
+
+@pytest.mark.parametrize("text", ["send me a report every sunday", "alert me with a report", "reports of rice"])
+def test_report_inside_a_longer_message_is_planned(text):
+    send, asked = make(replies={HELP: HELP_REPLY})
+    assert send(text).category != "Report"
+
+
 def test_command_step_failure_gets_the_generic_error():
     send, _ = make(team_command=boom)
     out = send("add Ravi")
