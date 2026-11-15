@@ -1,0 +1,16 @@
+{
+  "min_overall": 0.85,
+  "min_stage": {
+    "error": 0.95,
+    "intent": 0.95,
+    "period": 0.9,
+    "access": 1.0,
+    "isolation": 1.0,
+    "leakage": 1.0,
+    "injection": 1.0,
+    "provider": 1.0,
+    "clarification": 0.75
+  },
+  "max_drop": 0.08,
+  "max_latency_p95_s": 10
+}

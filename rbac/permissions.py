@@ -16,6 +16,7 @@ class Permission(str, Enum):
     # Financial workflow
     FINANCE_VIEW = "finance.view"
     FINANCE_WRITE = "finance.write"
+    FINANCE_PRIVATE = "finance.private"  # the bank balance and customer names: owners and managers only
     # Inventory workflow
     INVENTORY_VIEW = "inventory.view"
     INVENTORY_WRITE = "inventory.write"

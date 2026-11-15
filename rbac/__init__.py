@@ -33,13 +33,13 @@ After changing a user's rows in users / memberships, call:
 
 Adding a permission: add it to rbac/permissions.py (Permission + ROLE_PERMISSIONS), then check it here.
 """
-from rbac.gate import audience, authorize
+from rbac.gate import audience, authorize, can
 from rbac.models import Audience, Decision, Domain, Membership, Principal, Role, Scope
 from rbac.permissions import BROADCAST_SCOPE, ROLE_PERMISSIONS, Permission
 from rbac.store import get_principal, invalidate_user, invalidate_users, normalize_phone
 
 __all__ = [
-    "authorize", "audience", "get_principal", "invalidate_user", "invalidate_users", "normalize_phone",
+    "authorize", "can", "audience", "get_principal", "invalidate_user", "invalidate_users", "normalize_phone",
     "Permission", "Role", "Domain", "Scope", "Audience", "Decision", "Principal", "Membership",
     "ROLE_PERMISSIONS", "BROADCAST_SCOPE",
 ]

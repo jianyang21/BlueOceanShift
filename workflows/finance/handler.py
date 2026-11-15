@@ -18,9 +18,12 @@ from zoneinfo import ZoneInfo
 from rbac import Permission, authorize
 from workflows.finance import queries
 from workflows.finance.extractor import extract_finance_query
+from workflows.finance.guard import safe_clarification, screen_reply
 from workflows.finance.models import FinanceQuery
 
 TZ = ZoneInfo(os.getenv("ALERT_TZ", "Asia/Kolkata"))
+PRIVATE_METRICS = {"balance", "top_customers"}   # need FINANCE_PRIVATE: owners and managers, not staff
+NO_NAME = "A customer (no name on UPI)"         # never fall back to the UPI ID or phone number
 NOT_FINANCE = ('I can answer questions about your UPI sales, e.g. "How much did I collect today?" '
                'or "This week vs last week".')
 
@@ -85,7 +88,7 @@ def answer(q: FinanceQuery, business_id: str, now: datetime) -> str:
         top = queries.top_customers(business_id, r.start, r.end, now)
         if not top:
             return f"No customer payments {r.label} yet."
-        lines = [f"{i}. {p.name}: {rupees(p.amount)} ({payments(p.count)})" for i, p in enumerate(top, 1)]
+        lines = [f"{i}. {p.name or NO_NAME}: {rupees(p.amount)} ({payments(p.count)})" for i, p in enumerate(top, 1)]
         return f"Top customers {r.label}:\n" + "\n".join(lines)
 
     # sales (all bills, where the shop has them) / collections (UPI) / compare
@@ -106,6 +109,15 @@ def answer(q: FinanceQuery, business_id: str, now: datetime) -> str:
     return reply
 
 
+def _answer_checked(q: FinanceQuery, phone: str, business_id: str, now: datetime) -> str:
+    """The bank balance and customer names need FINANCE_PRIVATE (audited); every reply is screened."""
+    if q.metric in PRIVATE_METRICS:
+        private = authorize(phone, Permission.FINANCE_PRIVATE, business_id=business_id)
+        if not private:
+            return private.reason
+    return screen_reply(answer(q, business_id, now))
+
+
 def answer_if_money_question(text: str, phone: str, now: Optional[datetime] = None) -> Optional[str]:
     """For messages the classifier didn't file under finance: the reply if this is a money question after
     all ("who are my top customers?"), else None. The RBAC check only runs when it is one."""
@@ -116,7 +128,7 @@ def answer_if_money_question(text: str, phone: str, now: Optional[datetime] = No
     decision = authorize(phone, Permission.FINANCE_VIEW)
     if not decision:
         return decision.reason
-    return answer(q, decision.business_id, now)
+    return _answer_checked(q, phone, decision.business_id, now)
 
 
 def handle(text: str, phone: str, now: Optional[datetime] = None) -> str:
@@ -126,5 +138,6 @@ def handle(text: str, phone: str, now: Optional[datetime] = None) -> str:
     now = (now or datetime.now(TZ)).astimezone(TZ)
     q = extract_finance_query(text, now)
     if q.metric is None:
-        return q.clarification or NOT_FINANCE
-    return answer(q, decision.business_id, now)
+        # the LLM's own words are sent only if they're a short, harmless question
+        return safe_clarification(q.clarification) or NOT_FINANCE
+    return _answer_checked(q, phone, decision.business_id, now)

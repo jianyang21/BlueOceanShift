@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 _ACTION_TEXT = {
     Permission.FINANCE_VIEW: "view finance data",
     Permission.FINANCE_WRITE: "make finance entries",
+    Permission.FINANCE_PRIVATE: "see the bank balance or customer names",
     Permission.INVENTORY_VIEW: "view inventory data",
     Permission.INVENTORY_WRITE: "make inventory changes",
     Permission.MEMBERS_MANAGE: "manage staff",
@@ -41,6 +42,15 @@ def _action_text(perm: Permission, domain: Domain) -> str:
 def _only_who(perm: Permission) -> str:
     """'managers and owners' or 'the owner': who holds a permission this person's role lacks."""
     return "managers and owners" if perm in ROLE_PERMISSIONS[Role.DEPT_MANAGER] else "the owner"
+
+
+def can(principal: Optional[Principal], permission: Permission | str, business_id: str,
+        domain: Domain | str | None = None) -> bool:
+    """Would this person be allowed `permission` in this business? The same rules as authorize(), but
+    nothing is written to audit_log: for filtering many people at once (e.g. who may receive an alert)."""
+    perm = Permission(permission)
+    dom = perm.domain or Domain(domain or Domain.GENERAL)
+    return _decide(principal, perm, dom, Audience.ME, business_id).allowed
 
 
 def authorize(

@@ -151,18 +151,30 @@ def handle_voice(sender: str, name: str, url: str) -> Optional[Outcome]:
         print(f"[voice] +{sender}: no speech ({ms} ms)", flush=True)
         send_text(sender, VOICE_EMPTY_REPLY)
         return None
-    print(f"[voice] +{sender}: transcribed in {ms} ms: {text}", flush=True)
+    print(f"[voice] +{sender}: transcribed in {ms} ms: {shown(text)}", flush=True)
     return handle_message(sender, name, text)
+
+
+def log_message_text() -> bool:
+    """Write message text and replies to the logs? They hold balances, sales and customer names, so only in
+    local development by default (APP_ENV=dev); LOG_MESSAGE_TEXT=1 / 0 overrides."""
+    setting = os.getenv("LOG_MESSAGE_TEXT", "").strip()
+    return setting == "1" if setting else os.getenv("APP_ENV") == "dev"
+
+
+def shown(text: str) -> str:
+    """Text as it may appear in the logs."""
+    return text if log_message_text() else f"<{len(text)} chars hidden; LOG_MESSAGE_TEXT=1 to show>"
 
 
 def _print_outcome(sender: str, name: str, text: str, out: Outcome, total_ms: int) -> None:
     lines = [f"\n[{datetime.now():%H:%M:%S}] WhatsApp from {name} (+{sender})",
-             f"  text     : {text}",
+             f"  text     : {shown(text)}",
              f"  category : {out.category}"]
     if out.error:
         lines.append(f"  error    : {out.error}")
     if out.reply:
-        lines.append(f"  reply    : {out.reply}" + ("" if out.sent else "  (NOT SENT)"))
+        lines.append(f"  reply    : {shown(out.reply)}" + ("" if out.sent else "  (NOT SENT)"))
     steps = " ".join(f"{step}={ms}" for step, ms in out.ms.items())
     lines.append(f"[timing] {steps} total={total_ms} ms ({out.category})")
     print("\n".join(lines), flush=True)

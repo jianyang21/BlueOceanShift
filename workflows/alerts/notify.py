@@ -20,7 +20,7 @@ import sys
 from typing import Callable, Optional
 
 from db import get_conn
-from rbac import audience, get_principal
+from rbac import Permission, audience, can, get_principal
 from whatsapp.sender import send_text
 
 STOP_WORDS = {"stop"}
@@ -47,7 +47,22 @@ def recipients(alert: dict) -> list[dict]:
                 "SELECT user_id FROM alert_unsubscribes WHERE alert_id = %s", (alert["alert_id"],)
             ).fetchall()
         }
-    return [p for p in people if p["user_id"] not in stopped]
+    people = [p for p in people if p["user_id"] not in stopped]
+    needed = required_permission(alert)
+    if needed is None:
+        return people
+    # Finance alerts only reach people allowed to see that data, whoever the scope included.
+    return [p for p in people if can(get_principal(p["phone"]), needed, alert["business_id"])]
+
+
+def required_permission(alert: dict) -> Optional[Permission]:
+    """What a person needs to receive this alert: FINANCE_PRIVATE for the bank balance, FINANCE_VIEW for
+    other finance alerts (sales reports, sales thresholds), nothing for inventory and general ones."""
+    if alert.get("domain") != "finance":
+        return None
+    rule = alert.get("rule") or {}
+    about = f"{rule.get('metric') or ''} {rule.get('subject') or ''}".lower()
+    return Permission.FINANCE_PRIVATE if "balance" in about else Permission.FINANCE_VIEW
 
 
 def fire_alert(alert_id: str, text: str, send: Callable[[str, str], bool] = send_text) -> int:

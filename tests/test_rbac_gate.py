@@ -45,6 +45,7 @@ MATRIX = [  # permission, owner, dept manager, staff
     (P.ALERTS_CREATE, True, True, True),
     (P.MEMBERS_MANAGE, True, True, False),
     (P.MANAGERS_MANAGE, True, False, False),
+    (P.FINANCE_PRIVATE, True, True, False),
 ]
 
 
