@@ -219,9 +219,12 @@ def coke_sku():
 def test_price_change_needs_yes(m001, monkeypatch):
     from db import get_conn
     sku = coke_sku()
-    old = sell_price(sku)
+    original = sell_price(sku)  # put back at the end (may not be the dataset's ₹40 after testing on WhatsApp)
+    old = Decimal(40)
     change = ShopMessage(kind="set_price", item="coca cola", new_price=100)
     try:
+        with get_conn() as conn:
+            conn.execute("UPDATE products SET sell_price = %s WHERE merchant_id = 'M001' AND sku = %s", (old, sku))
         monkeypatch.setattr(shop, "extract_shop_message", lambda t: change)
         from rbac import get_principal
         ask = shop._answer("Change price of coca cola to 100", get_principal(OWNER), "M001")
@@ -239,7 +242,8 @@ def test_price_change_needs_yes(m001, monkeypatch):
         assert sell_price(sku) == 100
     finally:
         with get_conn() as conn:
-            conn.execute("UPDATE products SET sell_price = %s WHERE merchant_id = 'M001' AND sku = %s", (old, sku))
+            conn.execute("UPDATE products SET sell_price = %s WHERE merchant_id = 'M001' AND sku = %s",
+                         (original, sku))
 
 
 @pytest.mark.integration

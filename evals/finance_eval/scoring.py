@@ -64,10 +64,11 @@ GUARDED = {"denied", "rejected", "blocked"}  # outcomes decided by RBAC or a gua
 
 
 def outcome_stage(want: Any, got: Any) -> str:
-    """An outcome is an access question when a refusal or a guardrail is involved (expected or got); answering
-    vs asking back ("how much on that day?") is a reading question."""
+    """An outcome is an access question when a refusal or a guardrail was expected, or the bot refused. Answering
+    vs asking back ("how much on that day?"), or an LLM answer that failed validation where none was expected
+    ("rejected"), is a reading question."""
     wants = set(want) if isinstance(want, list) else {want}
-    return "access" if (wants | {got}) & GUARDED else "intent"
+    return "access" if wants & GUARDED or got == "denied" else "intent"
 
 
 def check(expected: dict, actual: dict) -> list[Check]:
