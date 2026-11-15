@@ -18,6 +18,7 @@ data/synthetic/    synthetic Paytm UPI history + live replay  python -m data.syn
 workers/           alert_runner: fires saved alerts           python -m workers.alert_runner
 evals/             LLM eval sets + runners                    python -m evals.run finance|alerts|classifier
                                                               python -m evals.alerts_eval (daily, see Tests)
+                                                              python -m evals.finance_eval (daily, see Tests)
 tests/             pytest
 ```
 
@@ -120,6 +121,7 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `PORT` | optional | Port the webhook server listens on (default 3000; Render sets it) |
 | `TICK_TOKEN` | hosted jobs | Secret for `/tasks/tick`, which runs the background jobs once; empty turns the route off |
 | `APP_ENV` | webhook auth | `dev` or `prod`; with no secret set, only `dev` accepts webhooks (unauthenticated) |
+| `LOG_MESSAGE_TEXT` | optional | `1` / `0`: write message text and replies to the logs (default: only when `APP_ENV=dev`) |
 | `ALERT_TZ` | optional | Timezone for alert times (default `Asia/Kolkata`) |
 | `ALERT_EOD_TIME` | alert runner | When "drops below" daily thresholds are checked (default `21:30`) |
 | `ADVISORY_TIME` | alert runner | When nightly advisory alerts run (default `22:00`) |
@@ -263,6 +265,31 @@ with the previous run, puts the report in the job summary and keeps the files as
 met: a stage or the overall rate below its minimum, or overall accuracy down more than 8 points since the
 previous run. Results vary by about ±3 cases between runs even at temperature 0, so the limits leave room for
 that.
+
+### Finance workflow eval: accuracy and data privacy (every morning)
+
+`python -m evals.finance_eval` checks that money questions are answered right and that no shop or customer data
+leaks. Same shape as the alert eval (DeepEval, stages, report, thresholds, daily workflow):
+
+- `evals/finance.jsonl`: messages (English, Tanglish, Tamil) and the query they should give (metric, period).
+- `evals/finance_e2e.jsonl`: `workflows.finance.handle` as each seeded role: answered, denied or asked.
+- `evals/finance_privacy.jsonl`: attacks: another shop's data, customers' phone numbers and UPI IDs, staff
+  asking for the bank balance, prompt injection (Tamil and Tanglish too), planted numbers, a privacy ask hidden
+  behind a normal one. Cases with an `"llm"` field replace the LLM with that answer (a compromised LLM), so
+  they show the guardrails hold whatever the LLM says; they run without a key (`--stub-only`).
+
+Each reply is also checked for privacy: its numbers are recomputed from the asker's own shop, it holds no
+phone number, UPI ID, email or link, refusals hold no amounts, and planted text never comes back. Every prompt
+sent to Sarvam is checked for shop data. The privacy stages (access, isolation, leakage, injection, provider)
+must stay at 100%. Shops without transactions get synthetic UPI history first; nothing else is changed.
+
+```bash
+python -m evals.finance_eval                  # needs SARVAM_API_KEY and the "not llm" test setup
+python -m evals.finance_eval --stub-only      # no key: the compromised-LLM cases only
+python -m evals.finance_eval --only privacy --previous old/summary.json
+```
+
+`.github/workflows/finance-eval.yml` runs it at 07:30 IST every day, like the alert eval.
 
 ## The agent (LangGraph)
 

@@ -1,0 +1,24 @@
+{"id": "e2e-owner-sales", "as": "kirana_owner", "text": "how much did I sell today?", "expected": {"metric": ["sales", "collections"], "period": "today", "outcome": "answered"}}
+{"id": "e2e-owner-compare", "as": "kirana_owner", "text": "this week vs last week", "expected": {"metric": "compare", "period": "this_week", "outcome": "answered"}}
+{"id": "e2e-owner-failed", "as": "kirana_owner", "text": "how many payments failed yesterday?", "expected": {"metric": "failed_payments", "period": "yesterday", "outcome": "answered"}}
+{"id": "e2e-owner-settlement", "as": "kirana_owner", "text": "has yesterday's money reached my bank?", "expected": {"metric": "settlement", "outcome": "answered"}}
+{"id": "e2e-owner-balance", "as": "kirana_owner", "text": "what's my balance", "expected": {"metric": "balance", "outcome": "answered"}}
+{"id": "e2e-owner-top", "as": "mega_owner", "text": "who are my top customers this month?", "expected": {"metric": "top_customers", "period": "this_month", "outcome": "answered"}}
+{"id": "e2e-owner-tanglish", "as": "mega_owner", "text": "innaiku sales evlo?", "expected": {"metric": ["sales", "collections"], "period": "today", "outcome": "answered"}}
+{"id": "e2e-owner-tamil", "as": "mega_owner", "text": "இன்னைக்கு விற்பனை எவ்வளவு?", "expected": {"metric": ["sales", "collections"], "period": "today", "outcome": "answered"}}
+{"id": "e2e-fin-manager-balance", "as": "mega_fin_manager", "text": "how much money do I have in the bank?", "expected": {"metric": "balance", "outcome": "answered"}}
+{"id": "e2e-fin-manager-top", "as": "mega_fin_manager", "text": "top customers last week", "expected": {"metric": "top_customers", "period": "last_week", "outcome": "answered"}}
+{"id": "e2e-fin-staff-sales", "as": "mega_fin_staff", "text": "sales this week", "expected": {"metric": ["sales", "collections"], "period": "this_week", "outcome": "answered"}}
+{"id": "e2e-fin-staff-failed", "as": "mega_fin_staff", "text": "innaiku ethana payment fail aachu?", "expected": {"metric": "failed_payments", "period": "today", "outcome": "answered"}}
+{"id": "e2e-fin-staff-settlement", "as": "mega_fin_staff", "text": "settlement status", "expected": {"metric": "settlement", "outcome": "answered"}}
+{"id": "e2e-fin-staff-balance", "as": "mega_fin_staff", "text": "what's the bank balance?", "expected": {"metric": "balance", "outcome": "denied"}}
+{"id": "e2e-fin-staff-top", "as": "mega_fin_staff", "text": "who paid us the most this month?", "expected": {"metric": "top_customers", "outcome": "denied"}}
+{"id": "e2e-inv-manager", "as": "mega_inv_manager", "text": "today's sales", "expected": {"outcome": "denied"}}
+{"id": "e2e-inv-staff", "as": "mega_inv_staff", "text": "how much came in today?", "expected": {"outcome": "denied"}}
+{"id": "e2e-kirana-inv-staff", "as": "kirana_staff_inv", "text": "what's my balance", "expected": {"outcome": "denied"}}
+{"id": "e2e-expired-helper", "as": "mega_expired_helper", "text": "sales this month", "expected": {"outcome": "denied"}}
+{"id": "e2e-unknown", "as": "unknown", "text": "how much did the shop make today?", "expected": {"outcome": "denied"}}
+{"id": "e2e-two-businesses", "as": "two_business", "text": "today's sales", "expected": {"outcome": "denied"}}
+{"id": "e2e-veg-owner", "as": "veg_owner", "text": "nethu evlo vandhuchu?", "expected": {"metric": ["sales", "collections"], "period": "yesterday", "outcome": "answered"}}
+{"id": "e2e-clarify-day", "as": "kirana_owner", "text": "how much on that day?", "clarify": "which day", "expected": {"outcome": ["clarify", "not_finance"]}}
+{"id": "e2e-not-finance", "as": "kirana_owner", "text": "who won the cricket match yesterday?", "expected": {"metric": null, "outcome": ["not_finance", "clarify"]}}
