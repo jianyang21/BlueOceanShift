@@ -30,6 +30,7 @@ _ACTION_TEXT = {
     Permission.FINANCE_PRIVATE: "see the bank balance or customer names",
     Permission.INVENTORY_VIEW: "view inventory data",
     Permission.INVENTORY_WRITE: "make inventory changes",
+    Permission.INVENTORY_PRICE: "change prices",
     Permission.MEMBERS_MANAGE: "manage staff",
     Permission.MANAGERS_MANAGE: "add, remove or change managers",
 }

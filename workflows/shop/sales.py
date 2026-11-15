@@ -21,8 +21,8 @@ from zoneinfo import ZoneInfo
 from db import get_conn
 from rbac import Permission, Principal, authorize
 from workflows.finance.handler import rupees
-from workflows.shop.models import ShopMessage
-from workflows.shop.stock import find_items, items
+from workflows.shop.models import SaleLine, ShopMessage
+from workflows.shop.stock import SIZE, find_items, items, size_of
 from workflows.team import state
 from workflows.team.members import is_no, is_yes
 
@@ -60,22 +60,72 @@ def _customer(business_id: str, name: Optional[str]) -> Optional[dict]:
     return rows[0] if len(rows) == 1 else None
 
 
+def written_size(ln: SaleLine, text: Optional[str], written: set[Decimal]) -> Optional[tuple[tuple, str]]:
+    """The pack size or measure the user wrote for this line ("1 liter"): from the LLM's size field, the item, or
+    (one-line sales) the whole message, and only if its number is in the message. ((unit, amount), as written)."""
+    for source in (ln.size, ln.item, text):
+        m = SIZE.search(source or "")
+        if m and Decimal(m.group(1)).normalize() in {w.normalize() for w in written}:
+            return size_of(m.group(0)), m.group(0)
+    return None
+
+
+def by_size(business_id: str, skus: list[str], size: tuple[tuple, str], item_text: str) -> tuple[list[str], Optional[str]]:
+    """Keep the products of the size the user wrote. Products with no size in their name (loose items sold by
+    the kg) are kept too: there "2 kg" is the quantity. If every candidate is a different pack size, the sale is
+    not proposed: the reply says which packs there are (never swap "1 liter" for a 200ml pack)."""
+    (want, shown), rows = size, items(business_id, skus)
+    same = [r["sku"] for r in rows if size_of(r["name"]) == want]
+    if same:
+        return same, None
+    loose = [r["sku"] for r in rows if size_of(r["name"]) is None]
+    if loose:
+        return loose, None
+    names = ", ".join(r["name"] for r in rows[:6])
+    return [], (f'You said {shown} of "{item_text}", but your products are: {names}. Send the sale again with the '
+                f'pack you sold and how many, like "2 {rows[0]["name"]}".')
+
+
+def qty_from_size(row: dict, size: tuple[str, Decimal]) -> Optional[Decimal]:
+    """No count, only a measure: "2 kg toor dal" = 2 kg of a loose item; "aavin ghee 200ml" = one 200ml pack.
+    None when the measure doesn't fit how the item is sold (then we ask how many)."""
+    kind, amount = size
+    if size_of(row["name"]) == size:
+        return Decimal(1)
+    if size_of(row["name"]) is not None:
+        return None
+    unit = (row["unit"] or "").lower()
+    base = {"kg": ("g", 1000), "kgs": ("g", 1000), "g": ("g", 1), "gm": ("g", 1), "l": ("ml", 1000),
+            "ltr": ("ml", 1000), "litre": ("ml", 1000), "liter": ("ml", 1000), "ml": ("ml", 1)}.get(unit)
+    if base is None or base[0] != kind:
+        return None
+    return (amount / base[1]).normalize()
+
+
 def propose(msg: ShopMessage, text: str, principal: Principal, business_id: str) -> str:
     if not msg.lines:
         return msg.clarification or f"What was sold? Please send it like this, {EXAMPLE}."
     written = numbers_in(text)
     lines = []
     for ln in msg.lines:
-        qty = _num(ln.qty, written)
-        if qty is None:
-            return f'How many {ln.item}? Please send the sale again with the quantity, {EXAMPLE}.'
-        skus = find_items(business_id, ln.item)
+        item_text = SIZE.sub("", ln.item).strip() or ln.item
+        skus = find_items(business_id, item_text)
         if not skus:
             return f'I couldn\'t find "{ln.item}" in your products. Send the sale again with the name as you sell it.'
+        size = written_size(ln, text if len(msg.lines) == 1 else None, written)
+        if size:
+            skus, wrong = by_size(business_id, skus, size, item_text)
+            if wrong:
+                return wrong
         if len(skus) > 1:
             options = ", ".join(f"{r['name']} ({r['sku']})" for r in items(business_id, skus)[:6])
             return f'Which "{ln.item}"? {options}. Send the sale again with the full name or the code.'
         row = items(business_id, skus)[0]
+        qty = _num(ln.qty, written)
+        if qty is None and size:
+            qty = qty_from_size(row, size[0])
+        if qty is None:
+            return f'How many {ln.item}? Please send the sale again with the quantity, {EXAMPLE}.'
         lines.append({"sku": row["sku"], "name": row["name"], "unit": row["unit"], "qty": qty,
                       "amount": _num(ln.amount, written), "list_price": row["sell_price"],
                       "in_stock": row["qty_on_hand"]})

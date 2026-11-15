@@ -1,4 +1,4 @@
-"""Shop chat: stock questions and sales told by message, on the inventory workflow's shop data.
+"""Shop chat: stock questions, the item list, price changes and sales told by message, on the inventory workflow's shop data.
 The LLM is stubbed (see test_shop_llm.py for real calls); integration tests skip without the shop data."""
 import uuid
 from decimal import Decimal
@@ -159,7 +159,8 @@ def test_stock_questions(m001, monkeypatch):
     assert rice.startswith('Items matching "rice":') and "Ponni Raw Rice" in rice and "Idli Rice" in rice
     assert ask(ShopMessage(kind="low_stock")).split("\n")[0].endswith("low or out of stock:")
     assert ask(ShopMessage(kind="overview")).startswith("Stock: 83 items, worth about ₹")
-    assert ask(ShopMessage(kind="price", item="hamam")) .startswith("Hamam Soap 100g: ₹45 per pcs")
+    assert ask(ShopMessage(kind="price", item="hamam")) .startswith(
+        "Hamam Soap 100g: you sell it at ₹45 a piece and buy it at ₹38 (₹7 margin).")
     assert ask(ShopMessage(kind=None)) is None
 
 
@@ -167,3 +168,132 @@ def test_stock_questions(m001, monkeypatch):
 def test_shops_without_stock_data_are_told_so(seeded_db):
     from tests.conftest import KIRANA_OWNER
     assert shop.handle("how much rice is left?", KIRANA_OWNER) == shop.NO_CATALOG
+
+
+# ---- the item list, price changes, pack sizes ------------------------------------ #
+def test_pack_sizes_are_read():
+    from workflows.shop.stock import size_of
+    assert size_of("1 liter") == size_of("Sunflower Oil 1L") == ("ml", Decimal(1000))
+    assert size_of("Aavin Ghee 200ml") == ("ml", Decimal(200)) and size_of("5kg") == ("g", Decimal(5000))
+    assert size_of("5 lemon") is size_of("2 gold winner") is size_of("Candles (pack of 6)") is None
+
+
+def test_price_wording():
+    from workflows.shop.stock import price_line
+    row = {"name": "Coca-Cola 750ml", "unit": "pcs", "sell_price": Decimal(40), "landed_cost": Decimal(34)}
+    assert price_line(row) == "Coca-Cola 750ml: you sell it at ₹40 a piece and buy it at ₹34 (₹6 margin)"
+    assert price_line(row | {"unit": "kg", "sell_price": Decimal(30)}).endswith("₹30 a kg and buy it at ₹34 (₹4 below cost)")
+    assert price_line(row | {"landed_cost": None}).endswith("(no purchase cost recorded)")
+
+
+@pytest.mark.integration
+def test_item_list_pages(m001, monkeypatch):
+    from rbac import get_principal
+    monkeypatch.setattr(shop, "extract_shop_message", lambda t: ShopMessage(kind="list_items"))
+    first = shop._answer("list items", get_principal(OWNER), "M001")
+    lines = first.split("\n")
+    assert lines[0] == "Your items (83): stock, selling price, purchase cost (page 1 of 3):"
+    assert lines[1].startswith("- Aachi Chilli Powder 100g: ") and ", sell ₹38, buy ₹32" in lines[1]
+    assert lines[-1] == 'Send "list items page 2" for the next 30.' and len(first) < 4096
+    monkeypatch.setattr(shop, "extract_shop_message", lambda t: ShopMessage(kind="list_items", page=3))
+    last = shop._answer("list items page 3", get_principal(OWNER), "M001")
+    assert "(page 3 of 3)" in last and "Yippee Noodles 70g" in last and "next" not in last
+    monkeypatch.setattr(shop, "extract_shop_message", lambda t: ShopMessage(kind="list_items", item="soap"))
+    soaps = shop._answer("list soaps", get_principal(OWNER), "M001")
+    assert soaps.startswith('Your items (3), matching "soap"') and "Hamam Soap 100g" in soaps
+
+
+def sell_price(sku):
+    from db import get_conn
+    with get_conn() as conn:
+        return conn.execute("SELECT sell_price FROM products WHERE merchant_id = 'M001' AND sku = %s",
+                            (sku,)).fetchone()["sell_price"]
+
+
+def coke_sku():
+    from workflows.shop.stock import find_items
+    return find_items("M001", "coca cola")[0]
+
+
+@pytest.mark.integration
+def test_price_change_needs_yes(m001, monkeypatch):
+    from db import get_conn
+    sku = coke_sku()
+    old = sell_price(sku)
+    change = ShopMessage(kind="set_price", item="coca cola", new_price=100)
+    try:
+        monkeypatch.setattr(shop, "extract_shop_message", lambda t: change)
+        from rbac import get_principal
+        ask = shop._answer("Change price of coca cola to 100", get_principal(OWNER), "M001")
+        assert ask.startswith(f"Change the selling price of Coca-Cola 750ml from ₹{old:.0f} to ₹100 a piece?")
+        assert "You buy it at ₹34, so that's ₹66 margin." in ask and ask.endswith("Reply YES to save it.")
+        assert sell_price(sku) == old                                    # nothing changed before YES
+        assert say(monkeypatch, "YES", ShopMessage()) == "Saved: Coca-Cola 750ml now sells at ₹100 a piece."
+        assert sell_price(sku) == 100
+        monkeypatch.setattr(shop, "extract_shop_message", lambda t: change)
+        assert shop._answer("coke 100", get_principal(OWNER), "M001") == \
+            "Coca-Cola 750ml already sells at ₹100 a piece."
+        monkeypatch.setattr(shop, "extract_shop_message", lambda t: change.model_copy(update={"new_price": 90}))
+        assert shop._answer("coke 90", get_principal(OWNER), "M001").startswith("Change the selling price")
+        assert say(monkeypatch, "no", ShopMessage()) == "OK, the price is unchanged."
+        assert sell_price(sku) == 100
+    finally:
+        with get_conn() as conn:
+            conn.execute("UPDATE products SET sell_price = %s WHERE merchant_id = 'M001' AND sku = %s", (old, sku))
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("text, msg, start", [
+    ("change coke price", ShopMessage(kind="set_price", item="coca cola"), "What should the new price of coca cola be?"),
+    ("change coke price to 100", ShopMessage(kind="set_price", item="coca cola", new_price=120),
+     "What should the new price"),                                                  # 120 isn't in the message
+    ("change price to 50", ShopMessage(kind="set_price", new_price=50), "Which item's price should I change?"),
+])
+def test_price_change_checks(m001, monkeypatch, text, msg, start):
+    from rbac import get_principal
+    monkeypatch.setattr(shop, "extract_shop_message", lambda t: msg)
+    assert shop._answer(text, get_principal(OWNER), "M001").startswith(start)
+
+
+@pytest.mark.integration
+def test_staff_cannot_change_prices(m001, monkeypatch):
+    import workflows.shop.prices as prices
+    from rbac import get_principal
+    denied = type("D", (), {"reason": "Only managers and owners can change prices.", "__bool__": lambda s: False})()
+    monkeypatch.setattr(prices, "authorize", lambda *a, **kw: denied)
+    monkeypatch.setattr(shop, "extract_shop_message",
+                        lambda t: ShopMessage(kind="set_price", item="coca cola", new_price=100))
+    assert shop._answer("coke price 100", get_principal(OWNER), "M001") == denied.reason
+    assert say(monkeypatch, "YES", ShopMessage()) is None                 # nothing was waiting
+
+
+GHEE = ShopMessage(kind="record_sale", customer="Bharat", total=500,
+                   lines=[SaleLine(item="aavin nei", qty=1, size="1 liter")])
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("msg", [GHEE, GHEE.model_copy(update={"lines": [SaleLine(item="aavin nei", qty=1)]})])
+def test_a_different_pack_size_is_not_swapped_in(m001, monkeypatch, msg):
+    reply = say(monkeypatch, "Bharat aavin nei 1 liter 500 ku vaangunan", msg)   # size from the field or the text
+    assert reply.startswith('You said 1 liter of "aavin nei", but your products are: Aavin Ghee 200ml.')
+    assert say(monkeypatch, "YES", ShopMessage()) is None                         # nothing waiting
+
+
+@pytest.mark.integration
+def test_the_pack_size_picks_the_product(m001, monkeypatch):
+    msg = ShopMessage(kind="record_sale", total=600, lines=[SaleLine(item="gold winner oil", qty=1, size="5 litre")])
+    assert "1 pcs Gold Winner Sunflower Oil 5L = ₹600" in say(monkeypatch, "sold 1 gold winner oil 5 litre for 600", msg)
+    msg = ShopMessage(kind="record_sale", total=330, lines=[SaleLine(item="toor dal", qty=2, size="2 kg")])
+    assert "2 kg Toor Dal = ₹330" in say(monkeypatch, "sold 2 kg toor dal for 330", msg)  # loose: kg is the quantity
+
+
+@pytest.mark.integration
+def test_a_measure_without_a_count(m001, monkeypatch):
+    dal = ShopMessage(kind="record_sale", total=330, lines=[SaleLine(item="toor dal", size="2 kg")])
+    assert "2 kg Toor Dal = ₹330" in say(monkeypatch, "sold 2 kg toor dal for 330", dal)   # loose: the measure is the qty
+    say(monkeypatch, "no", ShopMessage())
+    half = ShopMessage(kind="record_sale", lines=[SaleLine(item="toor dal", size="500 g")])
+    assert "0.5 kg Toor Dal" in say(monkeypatch, "sold 500 g toor dal", half)
+    say(monkeypatch, "no", ShopMessage())
+    ghee = ShopMessage(kind="record_sale", total=160, lines=[SaleLine(item="aavin ghee", size="200ml")])
+    assert "1 pcs Aavin Ghee 200ml = ₹160" in say(monkeypatch, "sold aavin ghee 200ml for 160", ghee)  # one pack
