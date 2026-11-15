@@ -105,11 +105,14 @@ def test_weekly_report_is_sent_once_per_week_to_owners(shop_data):
     end = report.period(KIRANA, "week").end - dt.timedelta(days=1)
     had = db().execute("SELECT 1 FROM report_runs WHERE business_id=%s AND period_end=%s", (KIRANA, end)).fetchone()
     db().execute("DELETE FROM report_runs WHERE business_id=%s AND period_end=%s", (KIRANA, end))
-    sent = []
+    from workflows.inventory import dashboard
+    owners = sorted(phone for _, phone in dashboard.owners(KIRANA))  # the dataset's owner, plus any owner a
+    sent = []                                                         # developer added in db/dev_users.local.json
     try:
-        assert weekly_report.send_shop(KIRANA, lambda to, t: sent.append((to, t)) or True) == 1
+        assert weekly_report.send_shop(KIRANA, lambda to, t: sent.append((to, t)) or True) == len(owners)
         assert weekly_report.send_shop(KIRANA, lambda to, t: sent.append((to, t)) or True) == 0   # same week again
-        assert [to for to, _ in sent] == [KIRANA_OWNER] and "/d/" in sent[0][1]
+        assert sorted(to for to, _ in sent) == owners and KIRANA_OWNER in owners
+        assert all("/d/" in text for _, text in sent)
     finally:
         if not had:
             db().execute("DELETE FROM report_runs WHERE business_id=%s AND period_end=%s", (KIRANA, end))

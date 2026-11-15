@@ -49,13 +49,14 @@ CREATE TABLE IF NOT EXISTS memberships (
     valid_until    TIMESTAMPTZ,                  -- NULL = permanent; set for seasonal/temporary staff
     is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    -- What the alert watches, hashed (workflows/alerts/dedupe.py): one active alert per key.
-    dedupe_key     VARCHAR(64),
     FOREIGN KEY (business_id, department_id)
         REFERENCES departments(business_id, department_id) ON DELETE CASCADE,
     CONSTRAINT owner_has_no_department
         CHECK ((role = 'owner') = (department_id IS NULL))
 );
+
+-- dedupe_key belongs to alerts only; it was added here by mistake for a while. Nothing reads it.
+ALTER TABLE memberships DROP COLUMN IF EXISTS dedupe_key;
 
 -- One role per person per department (or per business for owners).
 CREATE UNIQUE INDEX IF NOT EXISTS uq_memberships_user_scope
