@@ -23,8 +23,11 @@ bought, vithen/kuduthen = I sold/gave, kadan/khata/udhaar = on credit, kaasu/cas
 Rules:
 - Output ONLY a JSON object matching the schema below.
 - A QUESTION about stock or price is item_stock / low_stock / out_of_stock / overview / price.
+- A request to CHANGE an item's price ("change price of coca cola to 100", "coke rate 45 aakku") is set_price
+  with item and new_price. Asking for a list of the items or products (with prices) is list_items.
 - A STATEMENT that someone bought something (e.g. "Suganya 5 hamam soap vaangunanga for 150") is record_sale.
   Questions about past sales or money ("how much did I sell today?") are NOT record_sale: use null.
+- In record_sale, a pack size or measure ("1 liter", "500g", "2 kg") goes in size, not in item or qty.
 - Copy items, names and numbers exactly as written. Never invent a quantity, price or name.
 JSON Schema: {schema}"""
 

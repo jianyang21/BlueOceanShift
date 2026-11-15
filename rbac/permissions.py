@@ -20,6 +20,7 @@ class Permission(str, Enum):
     # Inventory workflow
     INVENTORY_VIEW = "inventory.view"
     INVENTORY_WRITE = "inventory.write"
+    INVENTORY_PRICE = "inventory.price"  # change an item's selling price: owners and managers only
     # Alerts workflow (domain is passed separately, since an alert can be about any domain)
     ALERTS_CREATE = "alerts.create"
     # Team workflow (domain = the department's domain, plus department_id=; GENERAL for "list my team")

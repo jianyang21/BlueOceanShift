@@ -84,7 +84,8 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
          _sales_query),
     Tool(STOCK_QUERY,
          "Questions about stock: how much of an item is left, what is running low or out of stock, item "
-         "prices, stock updates and deliveries ('how much toor dal is left?', 'what's running low?').",
+         "prices, the list of items with their prices, changing an item's price, stock updates and deliveries "
+         "('how much toor dal is left?', 'what's running low?', 'list my items', 'change coke price to 45').",
          _stock_query),
     Tool(RECORD_SALE,
          "The user tells you about a sale that happened ('Suganya bought 5 hamam soap for 150'). Put every "
