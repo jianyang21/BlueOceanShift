@@ -132,12 +132,14 @@ quantity back and delete every row they create.
 
 ## When a bill photo fails (network / Gemini): kept and retried
 
-Normal photos are handled exactly as before. Only when reading one fails (`photo_retry.py`):
+Every photo goes to Supabase first, then is drained from there into the database (`photo_retry.py`):
 
 1. the photo goes to **Supabase Storage** (`bill-photos/<sender>/<date>/<sha256>.jpg`, private bucket created on
-   first use) and a row to `photo_retry` (our Postgres; the table creates itself). The sender gets *"Got your bill
-   photo, I'll process it in a few minutes. No need to send it again."*
-2. every few minutes the same `bill_flow.process_bill` runs on it again and the sender gets the usual reply
+   first use) and a row to `photo_retry` (our Postgres; the table creates itself).
+2. it is processed straight away and the sender gets the usual reply in seconds. If reading it fails
+   (network / Gemini), they get *"Got your bill photo, I'll process it in a few minutes. No need to send it
+   again."* (a crash half-way is also picked up by the next step).
+3. every few minutes the same `bill_flow.process_bill` runs on it again and the sender gets the usual reply
    (saved / a question), marked with when they sent it. Still failing: retried after 5, 10, 15 ... min; after 6
    tries they are asked to send it again. Locally a thread does this; on Render, `/tasks/tick` does (the bridge
    adds the job to `workers.jobs.run_due` without editing it).

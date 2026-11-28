@@ -131,6 +131,20 @@ def test_photo_goes_to_supabase_and_comes_back_from_it(retry, monkeypatch, tmp_p
 
 
 @pytest.mark.integration
+def test_every_photo_is_stashed_then_drained_at_once(retry, monkeypatch):
+    from workflows.inventory import bill_flow, whatsapp_bridge as wb
+    p = retry.photo()
+    monkeypatch.setattr(wb, "download", lambda url, suffix: p)
+    monkeypatch.setattr(wb, "send_text", retry.send)
+    monkeypatch.setattr(bill_flow, "process_bill", lambda path, phone: "Saved #9. Stock updated.")
+    wb.handle_photo(SENDER, "https://media.example/ok", ".jpg")
+    assert retry.sent == [(SENDER, "Saved #9. Stock updated.")]   # same instant reply as before
+    assert retry.rows() == [("done", 1, None, str(p))]
+    retry.due()
+    assert retry.m.run_once(send=retry.send) == 0                  # the tick doesn't process it again
+
+
+@pytest.mark.integration
 def test_bridge_keeps_a_photo_that_fails_and_the_tick_retries_it(retry, monkeypatch):
     from workers import jobs
     from workflows.inventory import bill_flow, whatsapp_bridge as wb

@@ -1,19 +1,20 @@
-"""Bill photos that failed (network error, Gemini down or out of quota): keep them and try again later.
+"""Every bill photo goes to Supabase Storage first, then is drained from there into the database.
 
-Only for failures. A photo that works is handled exactly as before (bill_flow.process_bill, reply in seconds).
-When it fails:
-
-    1. keep(): the photo goes to Supabase Storage (bucket/<sender>/<date>/<sha256>.<ext>) so it survives a server
+    1. stash(): the photo goes to Supabase Storage (bucket/<sender>/<date>/<sha256>.<ext>) so it survives a server
        restart (Render's disk is wiped on every deploy and sleep), and a row goes into photo_retry (our Postgres).
-       The sender is told "got it, I'll process it in a few minutes - no need to send it again".
-    2. run_once(): every few minutes (the /tasks/tick cron on Render, a thread locally) it takes the waiting
-       photos, runs the same bill_flow.process_bill on each, and sends the reply it would have sent at once.
+    2. drain(): straight away, bill_flow.process_bill runs on it and the sender gets the usual reply in seconds.
+       The row is leased for PHOTO_RETRY_MINUTES meanwhile, so a crash half-way is picked up by step 3.
+       If it fails (network error, Gemini down or out of quota) the sender is told "got it, I'll process it in a
+       few minutes - no need to send it again".
+    3. run_once(): every few minutes (the /tasks/tick cron on Render, a thread locally) it takes the waiting
+       photos, runs the same process_bill on each, and sends the reply it would have sent at once.
        Still failing: tried again later (5, 10, 15... minutes). After PHOTO_RETRY_MAX tries the sender is asked
        to send the photo again.
 
-If Supabase isn't set up (no SUPABASE_URL / SUPABASE_SERVICE_KEY) or is down too, the photo is kept on the local
-disk instead; if even the download from WhatsApp failed, the media link is kept and downloaded on retry.
-Only photos go to Supabase - every table stays in the team's Postgres.
+If Supabase isn't set up (no SUPABASE_URL / SUPABASE_SERVICE_KEY) or is down, the photo is kept on the local
+disk instead; if even the download from WhatsApp failed, keep() queues the media link and downloads it on retry.
+The local copy is read first while it is still there (same bytes, no round trip); after a restart it comes back
+from Supabase. Only photos go to Supabase - every table stays in the team's Postgres.
 
 Env:
     SUPABASE_URL           https://<project>.supabase.co
@@ -110,34 +111,86 @@ def fetch(dest: str, to: Path) -> Path:
     return to
 
 
-# ---------------------------------------------------------------- 1. keep a failed photo
+# ---------------------------------------------------------------- 1. stash every photo
 
-def keep(sender: str, error: Exception, path: Path | None = None, media_url: str | None = None,
-         suffix: str = ".jpg") -> str:
-    """Store the photo that failed and queue it. Returns what to tell the sender."""
+def stash(sender: str, path: Path | None = None, media_url: str | None = None, suffix: str = ".jpg",
+          error: Exception | None = None) -> int:
+    """Photo -> Supabase + a queue row leased for RETRY_MINUTES (drain() or a later run_once() takes it)."""
     ensure_table()
     sha = hashlib.sha256(path.read_bytes()).hexdigest() if path and path.exists() else None
-    if sha and db().execute("SELECT 1 FROM photo_retry WHERE sender=%s AND sha256=%s AND status='waiting'",
-                            (sender, sha)).fetchone():
-        return KEPT_REPLY                                   # sent again while still waiting: one row is enough
+    if sha and (hit := db().execute("SELECT id FROM photo_retry WHERE sender=%s AND sha256=%s AND status='waiting'",
+                                    (sender, sha)).fetchone()):
+        return hit[0]                                       # sent again while still waiting: one row is enough
     storage_path = None
     if path and storage_ready():
         dest = f"{sender}/{datetime.now():%Y-%m-%d}/{sha}{path.suffix.lower()}"
         try:
             upload(path, dest)
             storage_path = dest
-        except Exception as e:                              # Supabase down too: the local copy still works here
+        except Exception as e:                              # Supabase down: the local copy still works here
             print(f"[photo retry] Supabase upload failed, keeping it on disk: {e!r}", flush=True)
-    db().execute("INSERT INTO photo_retry (sender, sha256, media_url, storage_path, local_path, suffix, last_error, "
-                 "next_try_at) VALUES (%s,%s,%s,%s,%s,%s,%s, now() + make_interval(secs => %s))",
-                 (sender, sha, media_url, storage_path, str(path) if path else None, suffix, repr(error)[:500],
-                  RETRY_MINUTES * 60))
-    where = "Supabase" if storage_path else ("disk" if path else "WhatsApp link only")
-    print(f"[photo retry] kept photo from +{sender} ({where}), retry in {RETRY_MINUTES:g} min: {error!r}", flush=True)
+    return db().execute(
+        "INSERT INTO photo_retry (sender, sha256, media_url, storage_path, local_path, suffix, last_error, "
+        "next_try_at) VALUES (%s,%s,%s,%s,%s,%s,%s, now() + make_interval(secs => %s)) RETURNING id",
+        (sender, sha, media_url, storage_path, str(path) if path else None, suffix,
+         repr(error)[:500] if error else None, RETRY_MINUTES * 60)).fetchone()[0]
+
+
+def keep(sender: str, error: Exception, path: Path | None = None, media_url: str | None = None,
+         suffix: str = ".jpg") -> str:
+    """Queue a photo for a later retry only (e.g. the WhatsApp download failed). Returns what to tell the sender."""
+    stash(sender, path, media_url, suffix, error=error)
+    print(f"[photo retry] kept photo from +{sender}, retry in {RETRY_MINUTES:g} min: {error!r}", flush=True)
     return KEPT_REPLY
 
 
-# ---------------------------------------------------------------- 2. try again
+# ---------------------------------------------------------------- 2. / 3. drain into the database
+
+COLS = ("id", "sender", "media_url", "storage_path", "local_path", "suffix", "tries", "received_at")
+
+
+def _rows(where: str, params: tuple) -> list[dict]:
+    return [dict(zip(COLS, r)) for r in db().execute(
+        f"SELECT {', '.join(COLS)} FROM photo_retry WHERE status='waiting' AND {where} ORDER BY id LIMIT %s",
+        params).fetchall()]
+
+
+def _when(row: dict) -> str:
+    return f"{row['received_at'].astimezone():%d %b %I:%M %p}"
+
+
+def _process(row: dict) -> str | None:
+    """process_bill on a queued photo -> its reply. On failure: rescheduled, or given up -> None."""
+    from workflows.inventory import bill_flow
+    try:
+        reply = bill_flow.process_bill(_photo_file(row), row["sender"])
+    except Exception as e:
+        tries = row["tries"] + 1
+        print(f"[photo retry] #{row['id']} try {tries}/{MAX_TRIES} failed: {e!r}", flush=True)
+        if tries >= MAX_TRIES:
+            db().execute("UPDATE photo_retry SET status='given_up', tries=%s, last_error=%s, done_at=now() "
+                         "WHERE id=%s", (tries, repr(e)[:500], row["id"]))
+            return None
+        db().execute("UPDATE photo_retry SET tries=%s, last_error=%s, "
+                     "next_try_at = now() + make_interval(secs => %s) WHERE id=%s",
+                     (tries, repr(e)[:500], RETRY_MINUTES * 60 * (tries + 1), row["id"]))
+        return KEPT_REPLY
+    db().execute("UPDATE photo_retry SET status='done', tries=tries+1, done_at=now() WHERE id=%s", (row["id"],))
+    return reply
+
+
+def _resend(row: dict) -> str:
+    return f"Sorry, I still couldn't read your bill photo from {_when(row)}. Please send it again."
+
+
+def drain(row_id: int) -> str:
+    """Process a just-stashed photo now. Returns what to tell the sender."""
+    rows = _rows("id = %s", (row_id, 1))
+    if not rows:
+        return KEPT_REPLY                                   # a tick already has it and will reply itself
+    reply = _process(rows[0])
+    return _resend(rows[0]) if reply is None else reply
+
 
 def _photo_file(row: dict) -> Path:
     from workflows.inventory.whatsapp_bridge import INBOX, download
@@ -152,36 +205,18 @@ def _photo_file(row: dict) -> Path:
 
 def run_once(send=None, limit: int = BATCH) -> int:
     """Retry the photos that are due. Returns how many messages were sent."""
-    from workflows.inventory import bill_flow
     if send is None:
         from whatsapp.sender import send_text as send
     ensure_table()
-    rows = db().execute("SELECT id, sender, media_url, storage_path, local_path, suffix, tries, received_at "
-                        "FROM photo_retry WHERE status='waiting' AND next_try_at <= now() ORDER BY id LIMIT %s",
-                        (limit,)).fetchall()
-    cols = ("id", "sender", "media_url", "storage_path", "local_path", "suffix", "tries", "received_at")
     sent = 0
-    for row in (dict(zip(cols, r)) for r in rows):
-        when = f"{row['received_at'].astimezone():%d %b %I:%M %p}"
-        try:
-            reply = bill_flow.process_bill(_photo_file(row), row["sender"])
-        except Exception as e:
-            tries = row["tries"] + 1
-            if tries >= MAX_TRIES:
-                db().execute("UPDATE photo_retry SET status='given_up', tries=%s, last_error=%s, done_at=now() "
-                             "WHERE id=%s", (tries, repr(e)[:500], row["id"]))
-                sent += send(row["sender"], f"Sorry, I still couldn't read your bill photo from {when}. "
-                                            "Please send it again.") is not False
-            else:
-                db().execute("UPDATE photo_retry SET tries=%s, last_error=%s, "
-                             "next_try_at = now() + make_interval(secs => %s) WHERE id=%s",
-                             (tries, repr(e)[:500], RETRY_MINUTES * 60 * (tries + 1), row["id"]))
-            print(f"[photo retry] #{row['id']} try {tries}/{MAX_TRIES} failed: {e!r}", flush=True)
-            continue
-        db().execute("UPDATE photo_retry SET status='done', tries=tries+1, done_at=now() WHERE id=%s", (row["id"],))
-        if "was already sent" in reply:
-            continue                                        # they sent it again meanwhile and it went through
-        sent += send(row["sender"], f"Your bill photo from {when} is done:\n{reply}") is not False
+    for row in _rows("next_try_at <= now()", (limit,)):
+        reply = _process(row)
+        if reply is None:
+            sent += send(row["sender"], _resend(row)) is not False
+        elif reply is KEPT_REPLY or "was already sent" in reply:
+            continue                                        # retried later / they resent it and it went through
+        else:
+            sent += send(row["sender"], f"Your bill photo from {_when(row)} is done:\n{reply}") is not False
     return sent
 
 
