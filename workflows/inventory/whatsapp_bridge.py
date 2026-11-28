@@ -87,8 +87,8 @@ def handle_photo(sender: str, url: str, suffix: str) -> None:
     path = None
     try:
         path = download(url, suffix)
-        reply = bill_flow.process_bill(path, sender)
-    except Exception as e:  # network / Gemini failed: keep the photo and retry it later (photo_retry.py)
+        reply = photo_retry.drain(photo_retry.stash(sender, path, media_url=url, suffix=suffix))  # Supabase -> DB
+    except Exception as e:  # download / database failed: keep what we have and retry it later (photo_retry.py)
         print(f"[inventory] photo from +{sender} failed: {e!r}", flush=True)
         try:
             reply = photo_retry.keep(sender, e, path=path, media_url=url, suffix=suffix)
