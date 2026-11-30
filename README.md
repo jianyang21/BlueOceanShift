@@ -141,6 +141,12 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `SARVAM_STT_MODE` | optional | `translate` (default: English text), `transcribe`, `codemix`, `translit` or `verbatim` |
 | `STT_RATE_LIMIT` | optional | Voice-note transcriptions allowed per window, across all processes (default 10) |
 | `STT_RATE_WINDOW` | optional | That window in seconds (default 60) |
+| `VOICE_REPLIES` | optional | `on` (default): a voice note is answered in text and then spoken back in the language used; `off` = text only |
+| `SARVAM_TTS_MODEL` | optional | Sarvam text-to-speech model (default `bulbul:v3`) |
+| `SARVAM_TTS_SPEAKER` | optional | Sarvam voice for spoken replies (default: the model's default voice) |
+| `SARVAM_TTS_PACE` | optional | Speaking speed, 0.5 to 2.0 (default 1.0) |
+| `TTS_RATE_LIMIT` | optional | Spoken-reply Sarvam calls (translate + speech) per window, across all processes (default 30) |
+| `TTS_RATE_WINDOW` | optional | That window in seconds (default 60) |
 | `INVENTORY_CACHE_DIR` | optional | Cache for bill-photo results (default `~/.cache/blueoceanshift/bills`) |
 | `CATALOG_COLD` | optional | `1` = treat the shop as brand new: product list only, no sales history |
 | `INVENTORY_ALERTS` | optional | `inline` (default) or `cdc` (Debezium -> Kafka -> `workflows.alerts.cdc`) |
@@ -187,6 +193,16 @@ agent and the workflows. The transcript is printed in the server log.
   from the file header) get "please keep it under 30 seconds", with no API call.
 - Transcriptions are limited to `STT_RATE_LIMIT` per `STT_RATE_WINDOW` seconds. When that's used up, a
   note waits up to 20 s, then gets "please try again".
+
+**Spoken replies** (`whatsapp/speech.py`): after the text reply to a voice note, the bot sends the answer as a
+voice note too, in the language Sarvam heard (`language_code` from speech-to-text): Tamil in, Tamil out.
+- The text goes first and stays complete: lists, links and "1a 2b" choices are left out of the spoken version
+  (it says "the details are in the message"), and it is cut to about 30 seconds.
+- The English reply is translated with Sarvam (`mayura:v1`, digits kept); if the translation changes any
+  number, the English is spoken instead. Then Sarvam text-to-speech (`bulbul:v3`, MP3).
+- The MP3 is served by this server for 10 minutes at `DASHBOARD_URL/media/voice/<random token>.mp3`, and Vonage
+  sends that link as a WhatsApp audio message. So `DASHBOARD_URL` must be the public address (Render / ngrok).
+- Any failure only skips the voice note; `VOICE_REPLIES=off` turns it off.
 
 ### Rate limiting
 

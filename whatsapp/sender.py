@@ -36,6 +36,17 @@ def send_text(to: str, text: str) -> bool:
 
     Never raises: a failed send is logged and reported as False so callers keep running.
     """
+    return _send(to, {"message_type": "text", "text": text})
+
+
+def send_audio(to: str, audio_url: str) -> bool:
+    """Send the audio file at `audio_url` (public, e.g. an MP3 this server serves) as a WhatsApp audio message.
+    Used for spoken replies to voice notes (whatsapp/speech.py). Never raises, like send_text."""
+    return _send(to, {"message_type": "audio", "audio": {"url": audio_url}})
+
+
+def _send(to: str, message: dict) -> bool:
+    """One Vonage Messages API call for any message type, paced and with 429 retries."""
     key, secret = os.getenv("VONAGE_API_KEY"), os.getenv("VONAGE_API_SECRET")
     if not key or not secret:
         print("[send] VONAGE_API_KEY / VONAGE_API_SECRET not set - reply not sent", flush=True)
@@ -43,8 +54,7 @@ def send_text(to: str, text: str) -> bool:
     payload = {
         "from": os.getenv("VONAGE_FROM_NUMBER", SANDBOX_NUMBER),
         "to": to.lstrip("+"),
-        "message_type": "text",
-        "text": text,
+        **message,
         "channel": "whatsapp",
     }
     url = os.getenv("VONAGE_MESSAGES_URL", SANDBOX_URL)
