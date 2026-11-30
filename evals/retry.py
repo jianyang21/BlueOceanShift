@@ -16,7 +16,7 @@ from typing import Callable, TypeVar
 from openai import RateLimitError
 
 T = TypeVar("T")
-WAITS_S = [float(s) for s in os.getenv("EVAL_RATE_LIMIT_WAITS", "15,30,60").split(",") if s.strip()]
+WAITS_S = [float(s) for s in (os.getenv("EVAL_RATE_LIMIT_WAITS") or "15,30,60").split(",") if s.strip()]
 
 
 def on_rate_limit(fn: Callable[..., T], *args, sleep: Callable[[float], None] = time.sleep, **kwargs) -> T:

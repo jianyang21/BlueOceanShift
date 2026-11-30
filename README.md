@@ -137,6 +137,7 @@ All of them are in `.env.example`. Secrets are blank there; everything else has 
 | `LLM_RATE_WINDOW` | optional | That window in seconds (default 60) |
 | `EVAL_JUDGE_MODEL` | alert eval | Sarvam model that judges clarifying questions (default `sarvam-105b`) |
 | `EVAL_JUDGE_REASONING` | alert eval | Judge thinking level (default `low`; `off` makes its scores unstable) |
+| `EVAL_RATE_LIMIT_WAITS` | evals | Seconds to wait before each retry after Sarvam's 429 rate limit (default `15,30,60`) |
 | `SARVAM_STT_MODEL` | optional | Sarvam speech-to-text model (default `saaras:v4`) |
 | `SARVAM_STT_MODE` | optional | `translate` (default: English text), `transcribe`, `codemix`, `translit` or `verbatim` |
 | `STT_RATE_LIMIT` | optional | Voice-note transcriptions allowed per window, across all processes (default 10) |
