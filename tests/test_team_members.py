@@ -50,14 +50,25 @@ def test_phones_in_text():
     assert phones_in("add Ravi +91 98000 00201 and 98000-00202, call 1800 123") == ["919800000201", "919800000202"]
 
 
-@pytest.mark.parametrize("text", ["YES", "yes.", " Ok ", "aama", "sari", "haan"])
+@pytest.mark.parametrize("text", ["YES", "yes.", " Ok ", "aama", "sari", "haan",
+                                  # voice notes, as Sarvam transcribes (and translates) them
+                                  "Yes, save it.", "Yes please.", "Okay, go ahead.", "Yes, put it.", "Yes, correct.",
+                                  "yes yes", "Sure, thank you."])
 def test_yes(text):
     assert is_yes(text) and not is_no(text)
 
 
-@pytest.mark.parametrize("text", ["no", "Cancel", "venda", "illa"])
+@pytest.mark.parametrize("text", ["no", "Cancel", "venda", "illa",
+                                  "No, don't save it.", "No thanks.", "Don't save it.", "Cancel it please."])
 def test_no(text):
     assert is_no(text) and not is_yes(text)
+
+
+@pytest.mark.parametrize("text", ["ok how much rice is left?", "yes and also add 2 kg sugar", "Yes, but make it 200.",
+                                  "no stock of rice?", "okay remind me at 6 pm", "", "hmm"])
+def test_a_new_message_is_not_an_answer(text):
+    # a sale or change waiting for YES must not be saved (or cancelled) by a message that only starts like one
+    assert not is_yes(text) and not is_no(text)
 
 
 def test_change_wording():

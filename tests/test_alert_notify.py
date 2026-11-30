@@ -7,12 +7,14 @@ from tests.conftest import KIRANA_OWNER, KIRANA_STAFF_INV, MEGA_INV_MANAGER, MEG
 from workflows.alerts.notify import STOP_HINT, fire_alert, is_stop, stop_latest
 
 
-@pytest.mark.parametrize("text", ["STOP", "stop", "Stop", "  stop  ", "Stop.", "STOP!"])
+@pytest.mark.parametrize("text", ["STOP", "stop", "Stop", "  stop  ", "Stop.", "STOP!",
+                                  "Stop it.", "Stop this alert please.", "Stop these messages."])  # voice notes
 def test_is_stop_accepts_variants(text):
     assert is_stop(text)
 
 
-@pytest.mark.parametrize("text", ["stop the rice alert", "don't stop", "stopp", "", "hi"])
+@pytest.mark.parametrize("text", ["stop the rice alert", "don't stop", "stopp", "", "hi",
+                                  "stop sending sales reports at 6", "stop it and remind me tomorrow"])
 def test_is_stop_rejects_other_text(text):
     assert not is_stop(text)
 

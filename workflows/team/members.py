@@ -34,6 +34,13 @@ PHONE_RE = re.compile(r"\+?\d[\d\s-]{8,14}\d")
 
 YES_WORDS = {"yes", "y", "yeah", "yep", "ok", "okay", "confirm", "sure", "aama", "aamaa", "sari", "seri", "haan", "ha"}
 NO_WORDS = {"no", "n", "nope", "cancel", "venda", "vendam", "illa", "illai", "nahi", "nahin"}
+# Words a spoken (or typed) answer may add after its YES / NO: voice notes come back as "Yes, save it." or
+# "Yes, put it." ("aama, podu" translated). Anything else means it is a new message, not an answer.
+CONFIRM_FILLER = {"please", "pls", "save", "it", "that", "this", "go", "ahead", "do", "done", "put", "add", "record",
+                  "confirm", "confirmed", "correct", "right", "fine", "good", "thanks", "thank", "you", "sir", "podu",
+                  "pannu", "yes", "ok", "okay", "sure"}
+CANCEL_FILLER = {"please", "pls", "dont", "don", "t", "do", "not", "save", "it", "that", "this", "cancel", "leave",
+                 "skip", "thanks", "thank", "you", "sir", "wrong", "no", "venda", "vendam"}
 ROLE_TEXT = {"dept_manager": "manager", "staff": "staff"}
 EXAMPLE = 'e.g. "add Ravi 98000 00201 to Stock as staff"'
 
@@ -72,16 +79,22 @@ def looks_like_team_command(text: str, member_names: list[str], department_names
     return named and bool(REMOVE_RE.search(t) or ROLE_WORD_RE.search(t))
 
 
-def _answer(text: str) -> str:
-    return text.strip().lower().strip(".!")
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z]+", text.lower())
+
+
+def _answers(text: str, words: set[str], filler: set[str]) -> bool:
+    """"yes" / "Yes, save it." / "aama": starts with one of `words`, and the rest is only filler."""
+    w = _words(text)
+    return bool(w) and w[0] in words and all(x in filler for x in w[1:])
 
 
 def is_yes(text: str) -> bool:
-    return _answer(text) in YES_WORDS
+    return _answers(text, YES_WORDS, CONFIRM_FILLER)
 
 
 def is_no(text: str) -> bool:
-    return _answer(text) in NO_WORDS
+    return _answers(text, NO_WORDS | {"don", "dont"}, CANCEL_FILLER)   # "Don't save it."
 
 
 # --------------------------------------------------------------------------- #
