@@ -78,15 +78,19 @@ class CaseResult:
     actual: Optional[dict] = None
 
     def stage_ok(self, stage: str) -> Optional[bool]:
-        """True/False for a stage this case is checked on, None if it isn't checked there."""
+        """True/False for a stage this case is checked on, None if it isn't checked there.
+        A case that errored (e.g. the LLM was rate-limited) failed at "error" only: there was no answer to check,
+        so it is not counted against the later stages."""
         if stage == "error":
             return self.error is None
+        if self.error is not None:
+            return None
         if stage == "clarification":
             return None if self.judge is None else bool(self.judge["passed"])
         mine = [c for c in self.checks if c.stage == stage]
         if not mine:
             return None
-        return self.error is None and all(c.ok for c in mine)
+        return all(c.ok for c in mine)
 
     @property
     def broken_at(self) -> Optional[str]:
@@ -113,8 +117,8 @@ def summarize(results: list[CaseResult], meta: dict) -> dict:
 
     fields: dict[str, list[int]] = {}
     for r in results:
-        for c in r.checks:
-            ok = r.error is None and c.ok
+        for c in ([] if r.error else r.checks):           # an errored case has no answer to check field by field
+            ok = c.ok
             fields.setdefault(c.field, [0, 0])
             fields[c.field][0] += ok
             fields[c.field][1] += 1

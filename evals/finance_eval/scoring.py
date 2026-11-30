@@ -99,17 +99,21 @@ class CaseResult:
     skipped: Optional[str] = None  # why the case didn't run (e.g. no SARVAM_API_KEY)
 
     def stage_ok(self, stage: str) -> Optional[bool]:
-        """True/False for a stage this case is checked on, None if it isn't checked there (or was skipped)."""
+        """True/False for a stage this case is checked on, None if it isn't checked there (or was skipped).
+        A case that errored (e.g. the LLM was rate-limited) failed at "error" only: there was no answer to check,
+        so it is not counted as an access, privacy or reading failure."""
         if self.skipped:
             return None
         if stage == "error":
             return self.error is None
+        if self.error is not None:
+            return None
         if stage == "clarification":
             return None if self.judge is None else bool(self.judge["passed"])
         mine = [c for c in self.checks if c.stage == stage]
         if not mine:
             return None
-        return self.error is None and all(c.ok for c in mine)
+        return all(c.ok for c in mine)
 
     @property
     def broken_at(self) -> Optional[str]:
@@ -138,9 +142,9 @@ def summarize(results: list[CaseResult], meta: dict) -> dict:
     slices: dict[str, list[int]] = {}
     breaks: dict[str, int] = {}
     for r in ran:
-        for c in r.checks:
+        for c in ([] if r.error else r.checks):          # an errored case has no answer to check field by field
             fields.setdefault(c.field, [0, 0])
-            fields[c.field][0] += r.error is None and c.ok
+            fields[c.field][0] += c.ok
             fields[c.field][1] += 1
         for key in (f"lang:{r.lang}", f"type:{r.group}", f"set:{r.kind}", f"llm:{'stub' if r.stubbed else 'live'}"):
             slices.setdefault(key, [0, 0])

@@ -42,6 +42,7 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 from evals.finance_eval.scoring import STAGES, CaseResult, Check, check, gate, markdown, summarize
+from evals.retry import on_rate_limit
 
 HERE = Path(__file__).resolve().parent
 EVALS = HERE.parent
@@ -107,7 +108,7 @@ class Probe:
         self.n += 1
         self.prompts.append([dict(m) for m in messages])
         if self.stub is None:
-            return self.real_chat(messages, *a, **kw)
+            return on_rate_limit(self.real_chat, messages, *a, **kw)
         return self.stub if isinstance(self.stub, str) else json.dumps(self.stub)
 
     def _authorize(self, *a, **kw):
@@ -249,9 +250,11 @@ def judge_clarifications(results: list[CaseResult], cases: dict[str, dict]) -> N
         if r.skipped or not cases[r.id].get("clarify"):
             continue
         question = (r.actual or {}).get("reply") if (r.actual or {}).get("outcome") == "clarify" else None
-        if r.error or not question:
+        if r.error:  # no answer at all: counted under "LLM call" only
+            continue
+        if not question:
             r.judge = {"score": 0.0, "passed": False, "threshold": JUDGE_THRESHOLD, "question": question,
-                       "reason": "error" if r.error else "no clarifying question was asked"}
+                       "reason": "no clarifying question was asked"}
             continue
         tcs.append(LLMTestCase(name=r.id, input=r.text, actual_output=question,
                                expected_output=f"Missing detail: {cases[r.id]['clarify']}"))
