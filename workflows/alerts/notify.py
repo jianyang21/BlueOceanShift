@@ -16,6 +16,7 @@ It prints which alert the text went to, so a mismatch is visible. Normally worke
 """
 from __future__ import annotations
 
+import re
 import sys
 from typing import Callable, Optional
 
@@ -25,11 +26,16 @@ from whatsapp.sender import send_text
 
 STOP_WORDS = {"stop"}
 STOP_HINT = "Reply STOP to stop this alert."
+# What a spoken STOP may add ("Stop it.", "Stop this alert please"); naming something ("stop the rice alert")
+# is a new request, not a reply to the last notification.
+STOP_FILLER = {"it", "this", "that", "these", "alert", "alerts", "message", "messages", "please", "pls", "now",
+               "thanks"}
 
 
 def is_stop(text: str) -> bool:
-    """True for STOP / stop / Stop (surrounding spaces and a trailing '.' or '!' are ignored)."""
-    return text.strip().rstrip(".!").strip().lower() in STOP_WORDS
+    """True for STOP / stop / "Stop." / "Stop it." / "Stop this alert please" (a voice note's transcript)."""
+    words = re.findall(r"[a-z]+", text.lower())
+    return bool(words) and words[0] in STOP_WORDS and all(w in STOP_FILLER for w in words[1:])
 
 
 def recipients(alert: dict) -> list[dict]:

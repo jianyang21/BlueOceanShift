@@ -31,9 +31,26 @@ EXAMPLE = 'e.g. "Suganya 5 hamam soap for 150"'
 PAYMENT_TEXT = {"cash": "paid in cash", "upi": "paid by UPI", "card": "paid by card", "khata": "on credit (khata)"}
 
 
+UNITS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                    "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+TENS = {w: 10 * i for i, w in enumerate("_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()) if i > 1}
+WORD_NUMBER = re.compile(rf"\b(?:({'|'.join(TENS)})(?:[\s-]+({'|'.join(UNITS)}))?|({'|'.join(UNITS)}))\b", re.I)
+EXTRA_WORDS = {"a dozen": 12, "dozen": 12, "half": 0.5}
+
+
+def _spoken(m: re.Match) -> str:
+    tens, unit, alone = (g.lower() if g else None for g in m.groups())
+    return str(TENS[tens] + UNITS.get(unit, 0)) if tens else str(UNITS[alone])
+
+
 def numbers_in(text: str) -> set[Decimal]:
+    """Every number written in the message. Voice notes come back with small numbers as words ("five Hamam
+    soaps", "twenty five"), so those count too; anything else the LLM returns is not in the message."""
     text = re.sub(r"(?<=\d),(?=\d)", "", text)  # "1,200" and "1,02,500" are one number, not "1" and "200"
-    return {Decimal(n) for n in re.findall(r"\d+(?:\.\d+)?", text)}
+    found = {Decimal(n) for n in re.findall(r"\d+(?:\.\d+)?", text)}
+    found |= {Decimal(_spoken(m)) for m in WORD_NUMBER.finditer(text)}
+    found |= {Decimal(str(v)) for w, v in EXTRA_WORDS.items() if re.search(rf"\b{w}\b", text, re.I)}
+    return found
 
 
 def _num(x: float | None, written: set[Decimal]) -> Optional[Decimal]:

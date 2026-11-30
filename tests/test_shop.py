@@ -301,3 +301,14 @@ def test_a_measure_without_a_count(m001, monkeypatch):
     say(monkeypatch, "no", ShopMessage())
     ghee = ShopMessage(kind="record_sale", total=160, lines=[SaleLine(item="aavin ghee", size="200ml")])
     assert "1 pcs Aavin Ghee 200ml = ₹160" in say(monkeypatch, "sold aavin ghee 200ml for 160", ghee)  # one pack
+
+
+@pytest.mark.parametrize("text, numbers", [
+    ("Anita Khan bought five Hamam soaps for ₹225.", {5, 225}),       # a voice note: small numbers as words
+    ("twenty five lux soap for 1,200", {25, 1200}),
+    ("Twenty-one eggs", {21}),
+    ("sold half kg sugar", {Decimal("0.5")}),
+    ("someone bought soap", set()),                                    # no number hiding inside other words
+])
+def test_spoken_numbers_count_as_written(text, numbers):
+    assert sales.numbers_in(text) == {Decimal(n) for n in numbers}
