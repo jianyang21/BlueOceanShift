@@ -8,7 +8,8 @@ receipts to /webhooks/status. For each request we:
   3. reply 200 at once (otherwise Vonage retries) and handle the message on a small worker pool:
      the agent graph (agent/) decides what to do and which workflows to run
 
-Voice notes (message_type "audio") are transcribed by Sarvam (whatsapp/voice.py) and then handled exactly like
+Voice notes (message_type "audio") are transcribed by Sarvam (whatsapp/voice.py), answered in text and then
+spoken back in the language they used (whatsapp/speech.py); otherwise they are handled exactly like
 the same words typed.
 
 Run from the repo root:  python -m whatsapp.server   (port: $PORT, default 3000)
@@ -38,10 +39,12 @@ from rate_limiter import GLOBAL_KEY, RateLimiter, redis_client
 from rbac import get_principal, normalize_phone
 from whatsapp.security import auth_mode, check_webhook, describe_auth_header, startup_warning
 from whatsapp.sender import send_text
-from whatsapp.voice import MAX_SECONDS, VoiceError, VoiceTooLong, transcribe_url
+from whatsapp import speech
+from whatsapp.voice import MAX_SECONDS, VoiceError, VoiceTooLong, transcribe_url_with_language
 
 log = logging.getLogger(__name__)
 app = Flask(__name__)
+app.register_blueprint(speech.bp)  # /media/voice/<token>.mp3: spoken replies Vonage fetches
 
 # Replies and LLM text contain characters a Windows console may not have ("₹", narrow no-break spaces).
 # Done on import, so every entry point (this server, the inventory bridge, scripts) logs without crashing.
@@ -138,7 +141,7 @@ def handle_voice(sender: str, name: str, url: str) -> Optional[Outcome]:
         if principal is None or not principal.is_active:
             print(f"[voice] +{sender}: number not registered / inactive, ignored", flush=True)
             return None
-        text = transcribe_url(url)
+        text, language = transcribe_url_with_language(url)
     except VoiceError as e:  # download or transcription failed; the sender is registered, so tell them
         print(f"[voice] +{sender}: failed: {e}", flush=True)
         send_text(sender, VOICE_TOO_LONG_REPLY if isinstance(e, VoiceTooLong) else VOICE_ERROR_REPLY)
@@ -151,8 +154,12 @@ def handle_voice(sender: str, name: str, url: str) -> Optional[Outcome]:
         print(f"[voice] +{sender}: no speech ({ms} ms)", flush=True)
         send_text(sender, VOICE_EMPTY_REPLY)
         return None
-    print(f"[voice] +{sender}: transcribed in {ms} ms: {shown(text)}", flush=True)
-    return handle_message(sender, name, text)
+    print(f"[voice] +{sender}: transcribed in {ms} ms ({language or 'language unknown'}): {shown(text)}", flush=True)
+    out = handle_message(sender, name, text)
+    reply = getattr(out, "reply", None)
+    if reply and getattr(out, "sent", False):   # they spoke, so the answer is spoken too (after the text)
+        speech.speak_reply(sender, reply, language)
+    return out
 
 
 def log_message_text() -> bool:

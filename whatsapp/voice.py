@@ -127,6 +127,12 @@ def _error_message(r: httpx.Response) -> str:
 
 def transcribe(audio: bytes, mime: str = DEFAULT_MIME) -> str:
     """Audio -> what was said (English text in the default translate mode), or "" if there was no speech."""
+    return transcribe_with_language(audio, mime)[0]
+
+
+def transcribe_with_language(audio: bytes, mime: str = DEFAULT_MIME) -> tuple[str, Optional[str]]:
+    """Audio -> (what was said, the language spoken, e.g. "ta-IN"; None if Sarvam couldn't tell).
+    The language is what the spoken reply is said in (whatsapp/speech.py)."""
     key = os.getenv("SARVAM_API_KEY")
     if not key:  # checked before taking a slot: a missing key shouldn't use up the budget
         raise VoiceError("SARVAM_API_KEY is not set")
@@ -152,12 +158,17 @@ def transcribe(audio: bytes, mime: str = DEFAULT_MIME) -> str:
     if r.status_code != 200:
         raise VoiceError(f"Sarvam HTTP {r.status_code}: {_error_message(r)}")
     try:
-        transcript = r.json().get("transcript") or ""
+        body = r.json()
     except ValueError as e:
         raise VoiceError("Sarvam returned something that isn't JSON") from e
-    return " ".join(transcript.split())  # one line, no stray whitespace
+    transcript = body.get("transcript") or ""
+    return " ".join(transcript.split()), body.get("language_code") or None  # one line, no stray whitespace
 
 
 def transcribe_url(url: str) -> str:
+    return transcribe_url_with_language(url)[0]
+
+
+def transcribe_url_with_language(url: str) -> tuple[str, Optional[str]]:
     audio, mime = download(url)
-    return transcribe(audio, mime)
+    return transcribe_with_language(audio, mime)

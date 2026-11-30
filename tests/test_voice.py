@@ -72,7 +72,7 @@ def bot(monkeypatch):
 
 
 def test_transcript_takes_the_text_path(bot, monkeypatch):
-    monkeypatch.setattr(srv, "transcribe_url", lambda url: "How much did I collect today?")
+    monkeypatch.setattr(srv, "transcribe_url_with_language", lambda url: ("How much did I collect today?", "en-IN"))
     assert srv.handle_voice(PHONE, "Dev", URL) == "outcome"
     assert bot.handled == [(PHONE, "Dev", "How much did I collect today?")]
     assert bot.sent == []  # the reply comes from handle_message
@@ -80,13 +80,13 @@ def test_transcript_takes_the_text_path(bot, monkeypatch):
 
 def test_unregistered_numbers_cost_nothing_and_get_no_reply(bot, monkeypatch):
     monkeypatch.setattr(srv, "get_principal", lambda phone: None)
-    monkeypatch.setattr(srv, "transcribe_url", lambda url: pytest.fail("must not download or transcribe"))
+    monkeypatch.setattr(srv, "transcribe_url_with_language", lambda url: pytest.fail("must not download or transcribe"))
     assert srv.handle_voice(PHONE, "Dev", URL) is None
     assert bot.sent == [] and bot.handled == []
 
 
 def test_silence_gets_a_please_try_again(bot, monkeypatch):
-    monkeypatch.setattr(srv, "transcribe_url", lambda url: "")
+    monkeypatch.setattr(srv, "transcribe_url_with_language", lambda url: ("", None))
     srv.handle_voice(PHONE, "Dev", URL)
     assert bot.sent == [(PHONE, srv.VOICE_EMPTY_REPLY)] and bot.handled == []
 
@@ -94,7 +94,7 @@ def test_silence_gets_a_please_try_again(bot, monkeypatch):
 def test_failed_transcription_gets_a_polite_reply(bot, monkeypatch):
     def boom(url):
         raise voice.VoiceError("Gemini transcription failed: 503")
-    monkeypatch.setattr(srv, "transcribe_url", boom)
+    monkeypatch.setattr(srv, "transcribe_url_with_language", boom)
     srv.handle_voice(PHONE, "Dev", URL)
     assert bot.sent == [(PHONE, srv.VOICE_ERROR_REPLY)] and bot.handled == []
 
@@ -276,6 +276,6 @@ def test_notes_over_30_seconds_are_refused_before_calling_sarvam(sarvam, make):
 def test_too_long_gets_its_own_reply(bot, monkeypatch):
     def too_long(url):
         raise voice.VoiceTooLong("voice note is 45 s (max 30 s)")
-    monkeypatch.setattr(srv, "transcribe_url", too_long)
+    monkeypatch.setattr(srv, "transcribe_url_with_language", too_long)
     srv.handle_voice(PHONE, "Dev", URL)
     assert bot.sent == [(PHONE, srv.VOICE_TOO_LONG_REPLY)] and "30 seconds" in srv.VOICE_TOO_LONG_REPLY
