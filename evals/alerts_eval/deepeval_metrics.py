@@ -20,6 +20,7 @@ from deepeval.models import DeepEvalBaseLLM  # noqa: E402
 from deepeval.test_case import LLMTestCase, SingleTurnParams  # noqa: E402
 
 from evals.alerts_eval.scoring import STAGE_TEXT, check  # noqa: E402
+from evals.retry import on_rate_limit  # noqa: E402
 from llm import chat_json, client  # noqa: E402
 
 JUDGE_MODEL = os.getenv("EVAL_JUDGE_MODEL", "sarvam-105b")
@@ -68,7 +69,7 @@ class SarvamJudge(DeepEvalBaseLLM):
         super().__init__(model)
 
     def _ask(self, messages: list[dict]) -> str:
-        return chat_json(messages, model=self.model_name, reasoning=self.reasoning, max_tokens=JUDGE_MAX_TOKENS,
+        return on_rate_limit(chat_json, messages, model=self.model_name, reasoning=self.reasoning, max_tokens=JUDGE_MAX_TOKENS,
                          timeout=JUDGE_TIMEOUT_SECONDS)
 
     def load_model(self):

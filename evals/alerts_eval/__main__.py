@@ -31,6 +31,7 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 from evals.alerts_eval.scoring import STAGES, CaseResult, check, gate, markdown, summarize
+from evals.retry import on_rate_limit
 
 HERE = Path(__file__).resolve().parent
 EVALS = HERE.parent
@@ -67,8 +68,8 @@ class CallCounter:
         ex.chat_json = self._call
 
     def _call(self, *a, **kw):
-        self.n += 1
-        return self.real(*a, **kw)
+        self.n += 1                                        # one call, however many 429 waits it took
+        return on_rate_limit(self.real, *a, **kw)
 
 
 def _with_run_at(actual: dict) -> dict:
@@ -151,9 +152,11 @@ def deepeval_scores(results: list[CaseResult], cases: dict[str, dict], use_judge
     tcs = []
     for r in asked:
         question = (r.actual or {}).get("clarification")
-        if r.error or not question:  # nothing to judge: no question was asked
+        if r.error:  # no answer at all: counted under "LLM call" only
+            continue
+        if not question:  # nothing to judge: no question was asked
             r.judge = {"score": 0.0, "passed": False, "threshold": JUDGE_THRESHOLD, "question": question,
-                       "reason": "no clarifying question was asked" if not r.error else "error"}
+                       "reason": "no clarifying question was asked"}
             continue
         tcs.append(LLMTestCase(name=r.id, input=r.text, actual_output=question,
                                expected_output=f"Missing detail: {cases[r.id]['clarify']}"))
