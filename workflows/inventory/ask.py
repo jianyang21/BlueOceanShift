@@ -32,16 +32,19 @@ TOP = re.compile(r"\b(top|best|most|fast)\b.*\b(sell|selling|sold|moving|item|it
                  r"\bbest ?sellers?\b|அதிகம்")
 SLOW = re.compile(r"\b(slow|not (selling|moving)|dead stock|no sales|non moving|unsold)\b")
 STOCK = re.compile(r"\b(how (much|many)|stock|left|remaining|balance|available|qty|quantity|irukk?a|irukk?u|"
-                   r"evvalavu|evv?a?lo|evlavu|ethana|ethanai)\b|இருப்பு|எவ்வளவு|இருக்கா|எத்தனை")
-FILLER = re.compile(r"\b(how (much|many)|is|are|there|do|we|i|you|have|has|of|the|in|on|at|my|our|shop|"
-                    r"stock|left|remaining|balance|available|qty|quantity|now|today|still|any|irukk?a|irukk?u|"
-                    r"evvalavu|evv?a?lo|evlavu|ethana|ethanai|please|pls|tell|me|what|whats|check|kg|pcs|units?)\b|"
-                    r"இருப்பு|எவ்வளவு|இருக்கா|எத்தனை|[?!.]")
+                   r"evvalavu|evv?a?lo|evlavu|ethana|ethanai)\b|இருப்பு|எவ்வளவு|இருக்கா|இருக்கு|எத்தனை")
+# "what's the price of coke?", "coke rate", "coke enna vilai", "how much is one coke"
+PRICE = re.compile(r"\b(price|prices|rate|rates|mrp|vilai|velai|cost|costs|selling at)\b|\bhow much (is|are|does|for)\b|"
+                   r"விலை")
+FILLER = re.compile(r"['’]s\b|\b(how (much|many)|is|are|there|do|does|we|i|you|have|has|of|the|a|an|in|on|at|my|our|"
+                    r"shop|stock|left|remaining|balance|available|qty|quantity|now|today|still|any|irukk?a|irukk?u|"
+                    r"evvalavu|evv?a?lo|evlavu|ethana|ethanai|please|pls|tell|me|what|whats|check|kg|pcs|units?|"
+                    r"price|prices|rate|rates|mrp|vilai|velai|cost|costs|selling|enna|one|per|for|each)\b|"
+                    r"இருப்பு|எவ்வளவு|இருக்கா|இருக்கு|இருக்கிறது|எத்தனை|விலை|என்ன|[?!.]")
 # money words: "how much upi came today" is a finance question, not a product this shop lacks
 MONEY = re.compile(r"\b(upi|sales?|sold|collect\w*|came|received|paid|payments?|cash|money|rs|rupees?|profit|"
                    r"earn\w*|bank|settle\w*|gst|khata|credit|due|expenses?|spent|income)\b|₹")
 PERIODS = {"today": 1, "yesterday": 1, "week": 7, "month": 30}
-MIN_CONF = 85
 
 
 def _f(x):
@@ -72,20 +75,30 @@ def _family(part: str, m: str) -> list[str]:
     return hits if len(hits) >= 2 else []
 
 
+def _named(part: str, m: str) -> list[str]:
+    """One part of a question -> the products it names, with the dashboard search's matcher (search.py): English,
+    Tamil, Tanglish, any spelling, nicknames ("coke"), kinds of product ("cool drink"), plurals, one-word forms.
+    Only real matches: a question has no price to cross-check, and a look-alike answer would be confidently
+    wrong ("price coke" once matched Small Onion)."""
+    from workflows.inventory.search import search
+    # Only exact names, whole words and nicknames. Spelling variants ("horlics", "benadril", "pundu") already
+    # match exactly through the sound keys; word starts and typos are refused here ("poondu" ~ Kara Boondi,
+    # "pizza" ~ besan) - the dashboard's search box still shows them, where the owner picks from a list.
+    hits = [h for h in search(m, part, limit=12) if h["how"] in ("exact", "words", "meaning")]
+    if not hits:
+        return []
+    top = hits[0]["score"]
+    return [h["sku"] for h in hits if h["score"] >= top - 4]     # every product that matched as well as the best
+
+
 def _items(text: str, m: str) -> tuple[list[str], int]:
     """(SKUs named in the question, how many parts were not recognised).
-    "poondu, onion and sugar" -> 3 items; "rice" -> every rice the shop sells."""
-    from workflows.inventory.parser import match_sku
+    "poondu, onion and sugar" -> 3 items; "rice" -> every rice the shop sells; "coke" -> Coca-Cola."""
     cat = load_catalog(m)
     out, missed = [], 0
     for part in _parts(text):
-        # stricter than bill lines (75): a question has no price to cross-check, and a lookalike answer
-        # ("poondu" -> Kara Boondi at a bakery) would be confidently wrong
         code = part.upper() if part.upper() in cat else None
-        if not code:
-            sku, conf, _, _ = match_sku(part, None, cat, "purchase", merchant_id=m)
-            code = sku if conf >= MIN_CONF else None
-        skus = _family(part, m) or ([code] if code else [])
+        skus = [code] if code else (_family(part, m) or _named(part, m))
         missed += not skus
         out += [s for s in skus if s not in out]
     return out, missed
@@ -104,6 +117,8 @@ def kind(text: str, m: str | None = None) -> str | None:
         return "slow"
     if TOP.search(t):
         return "top"
+    if PRICE.search(t) and not re.search(r"\b(left|remaining|stock)\b", t):
+        return None          # prices, price lists, price changes: the shop workflow's (workflows/shop), not stock
     if m is None:
         return None
     named, missed = _items(t, m)

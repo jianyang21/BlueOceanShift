@@ -66,6 +66,22 @@ WORDS = {
     "bp": ["telma", "amlong"], "pressure": ["telma", "amlong"], "thyroid": ["thyronorm"],
     "antibiotic": ["augmentin", "azithral"], "ors": ["electral"], "insulin": ["huminsulin"],
     "vitamin": ["becosules", "zincovit", "limcee", "shelcal"], "cough": ["cough", "benadryl", "ascoril"],
+    # what people call products instead of their label name (nicknames, generic words for a kind of product)
+    "coke": ["coca cola"], "pepsi": ["pepsi"], "thumbs up": ["thums up"], "limca": ["limca"],
+    "cool drink": ["coca cola", "pepsi", "sprite", "fanta", "maaza", "bovonto", "kool", "frooti", "thums up"],
+    "cooldrink": ["coca cola", "pepsi", "sprite", "fanta", "maaza", "bovonto", "kool", "frooti", "thums up"],
+    "soft drink": ["coca cola", "pepsi", "sprite", "fanta", "maaza", "bovonto", "frooti", "thums up"],
+    "cold drink": ["coca cola", "pepsi", "sprite", "fanta", "maaza", "bovonto", "kool", "frooti", "thums up"],
+    "juice": ["maaza", "frooti", "real"], "soda": ["soda", "bovonto"], "water bottle": ["water"],
+    "noodles": ["noodles", "maggi", "yippee"],
+    "toothpaste": ["close up", "pepsodent", "colgate"], "paste": ["close up", "pepsodent", "colgate"],
+    "shampoo": ["clinic plus", "shampoo"], "detergent": ["surf", "rin", "tide", "ariel"],
+    "washing powder": ["surf", "tide", "ariel"], "dish wash": ["vim"], "chips": ["bingo", "lays"],
+    "snacks": ["bingo", "lays", "mixture", "murukku", "samosa"], "chocolate": ["dark fantasy", "dairy milk"],
+    "diaper": ["pampers"], "nappy": ["pampers"], "plaster": ["band aid"], "pregnancy test": ["prega news"],
+    "glucose": ["glucon d"], "strips": ["accu chek"], "sugar test": ["accu chek"], "spray": ["volini"],
+    "tea powder": ["tea powder", "red label"], "coffee powder": ["coffee powder", "bru"],
+    "agarbatti": ["agarbathi"], "oodhuvathi": ["agarbathi"], "notebook": ["notebook"], "cake": ["cake"],
 }
 
 
@@ -97,7 +113,9 @@ def _names(m: str) -> dict[str, set[str]]:
     out = {}
     for p in load_catalog(m).values():
         raw = {p.name, core_name(p.name), p.tamil_name, core_name(p.tamil_name), *p.aliases}
-        out[p.sku] = {k for k in (key(r) for r in raw if r) if k}
+        keys = {k for k in (key(r) for r in raw if r) if k}
+        keys |= {key(k.replace(" ", "")) for k in keys if " " in k}   # written as one word: "parleg", "uraddal"
+        out[p.sku] = keys
     try:  # what this shop taught the bot (WhatsApp answers to bill questions)
         for k, sku in db().execute("SELECT key, value FROM shop_memory WHERE merchant_id=%s AND kind='item' "
                                    "AND confirmations > 0", (m,)).fetchall():
@@ -108,22 +126,23 @@ def _names(m: str) -> dict[str, set[str]]:
     return out
 
 
-def _score(q: str, names: set[str]) -> int:
-    """How well query key q matches a product's name keys (0-100)."""
+def _score(q: str, names: set[str]) -> tuple[int, str]:
+    """How well query key q matches a product's name keys: (0-100, how). how = "exact" | "words" (every query
+    word is a name word) | "start" (word starts: "toma" -> tomato) | "typo" (fuzzy) | "" (no match)."""
     qw = q.split()
-    best = 0
+    best = (0, "")
     for n in names:
         nw = n.split()
         if q == n:
-            return 100
-        if all(w in nw for w in qw):                                    # every query word is a name word
-            best = max(best, 96 if len(qw) == len(nw) else 92)
+            return 100, "exact"
+        if all(w in nw for w in qw):
+            best = max(best, (96 if len(qw) == len(nw) else 92, "words"))
         elif all(any(x.startswith(w) for x in nw) for w in qw if len(w) >= 3) and all(len(w) >= 3 for w in qw):
-            best = max(best, 86)                                        # word starts: "toma" -> tomato
+            best = max(best, (86, "start"))
         elif len(q) >= 3:
             r = max(fuzz.ratio(q, n), max((fuzz.ratio(q, x) for x in nw), default=0) if len(qw) == 1 else 0)
             if r >= (80 if len(q) >= 6 else 86):                         # short words need a closer match
-                best = max(best, int(r * 0.9))                          # a typo: 72-90
+                best = max(best, (int(r * 0.9), "typo"))                # 72-90
     return best
 
 
@@ -137,25 +156,28 @@ def search(m: str, text: str, limit: int = MAX_RESULTS) -> list[dict]:
     names = _names(m)
     # the query itself, plus English words for a Tamil word in it ("paal" -> "milk"), ranked a little lower
     variants = [(q, 0, "")]
+    single = " ".join(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in q.split())
+    if single != q:                                   # plurals: "masks" -> mask, "biscuits" -> biscuit
+        variants.append((single, 0, ""))
     for w, eng in _WORD_KEYS.items():
         if q == w or raw == w or (len(q) >= 5 and fuzz.ratio(q, w) >= 92):   # near-exact: ennai must not mean vennai
             variants += [(k, 8, e) for k, e in eng]
     hits = []
     for sku, keys in names.items():
         if sku == code:
-            s, why = 100, "code"
+            s, why, how = 100, "code", "exact"
         else:
-            s, why = 0, ""
+            s, why, how = 0, "", ""
             for v, penalty, word in variants:
-                sc = _score(v, keys)
+                sc, h = _score(v, keys)
                 if penalty and sc < 92:              # a meaning match must hit a whole word: gas -> Pan 40, not Pants
                     continue
                 sc -= penalty
                 if sc > s:
-                    s, why = sc, ("name" if not penalty else f"means {word}")
+                    s, why, how = sc, ("name" if not penalty else f"means {word}"), (h if not penalty else "meaning")
         if s >= MIN_SCORE:
             p = cat[sku]
-            hits.append({"sku": sku, "name": p.name, "ta": p.tamil_name, "score": s, "why": why})
+            hits.append({"sku": sku, "name": p.name, "ta": p.tamil_name, "score": s, "why": why, "how": how})
     if any(h["score"] >= 86 for h in hits):          # real matches exist: drop look-alikes (uppu -> Close Up)
         hits = [h for h in hits if h["score"] >= 84]
     hits.sort(key=lambda h: (-h["score"], h["name"]))

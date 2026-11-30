@@ -327,11 +327,17 @@ def parse_picks(t: str, qs: list, merchant_id: str) -> dict | str:
 
 
 def resolve_item(text: str, merchant_id: str) -> str | None:
-    """Free text ("poondu", "garlic", "K023") -> sku, or None when not confident."""
+    """Free text ("poondu", "garlic", "K023", "coke") -> sku, or None when not confident.
+    Used by bill replies, STOCK/NOTIFY, threshold alerts and the shop workflow's item lookups (workflows/shop)."""
+    from workflows.inventory.search import search
     cat = load_catalog(merchant_id)
     code = text.strip().upper()
     if code in cat:
         return code
+    # the dashboard search's matcher first: nicknames ("coke" -> Coca-Cola), Tamil/Tanglish spellings, one clear winner
+    hits = [h for h in search(merchant_id, text, limit=5) if h["how"] in ("exact", "words", "meaning")]
+    if hits and (len(hits) == 1 or hits[0]["score"] > hits[1]["score"]):
+        return hits[0]["sku"]
     sku, conf, _, _ = match_sku(text, None, cat, "purchase", merchant_id=merchant_id)
     return sku if conf >= 75 else None
 
